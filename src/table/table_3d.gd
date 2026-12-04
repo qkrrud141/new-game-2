@@ -2,7 +2,8 @@ extends Node3D
 ## 3D gambling table (prototype): heads-up three-card poker against one floor monster.
 ## Each player's first card is dealt face up, so both sides see part of the other's hand.
 ## The monster shows a habit (tell) at the deal. Learning what each habit means is the game.
-## Placeholder art: the monster and table are built from primitive meshes.
+## Every table has a dealer: it deals from its hand, calls out each bet and pushes the pot to the winner.
+## Placeholder art: the monster, dealer and table are built from primitive meshes.
 
 const ANTE := 2
 const EQUITY_SAMPLES := 300
@@ -15,6 +16,8 @@ const COLOR_BRASS := Color("d4a24c")
 const COLOR_GOLD := Color("f0c66e")
 const COLOR_RED := Color("e2553a")
 const COLOR_PANEL := Color(0.08, 0.067, 0.06, 0.92)
+const COLOR_DEALER := Color("9fc4b0")
+const POT_HOME_Z := -0.12
 ## Bundled so Korean text and card suits also render on the web and on phones (no system fonts there).
 const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
 
@@ -40,6 +43,10 @@ var _opp_right_hand: Node3D
 var _card_nodes: Array[Node3D] = []
 var _opp_card_nodes: Array[Node3D] = []
 var _pot_mesh: MeshInstance3D
+var _pot_z := POT_HOME_Z
+var _pot_x := 0.0
+var _dealer_root: Node3D
+var _dealer_hand: Node3D
 var _face_material: StandardMaterial3D
 var _back_material: StandardMaterial3D
 
@@ -47,6 +54,7 @@ var _back_material: StandardMaterial3D
 var _status_label: Label
 var _speech_label: Label
 var _tell_label: Label
+var _dealer_label: Label
 var _hand_label: Label
 var _fold_button: Button
 var _call_button: Button
@@ -66,6 +74,7 @@ func _ready() -> void:
 	opp_stack = opp["chips"]
 	_build_world()
 	_build_opponent()
+	_build_dealer()
 	_build_ui()
 	_say(ai.line_for("greet"))
 	_start_hand()
@@ -88,7 +97,10 @@ func _start_hand() -> void:
 	player_equity = Poker3.estimate_equity(player_cards, [opp_cards[0]], EQUITY_SAMPLES, rng)
 	opp_plan = ai.make_plan(opp_equity)
 
+	_pot_z = POT_HOME_Z
+	_pot_x = 0.0
 	_reset_pose()
+	_deal_say("카드 나갑니다. 참가비는 %d씩, 첫 장은 서로 보이게 놓습니다." % ANTE)
 	_deal_cards()
 	_update_ui()
 	_set_buttons_enabled(false)
@@ -112,6 +124,7 @@ func _on_player_action(action: int) -> void:
 	if (action == BettingRound.Action.RAISE or action == BettingRound.Action.ALL_IN) and player_equity < WEAK_HAND_EQUITY:
 		player_raised_weak = true
 	betting.apply(action, amount)
+	_announce_last()
 	_update_ui()
 	if betting.finished:
 		_resolve()
@@ -134,6 +147,7 @@ func _opponent_turn() -> void:
 			_say(ai.line_for("check" if to_call == 0 else "call"))
 	_react(action)
 	betting.apply(action, decision["amount"])
+	_announce_last()
 	_update_ui()
 	if betting.finished:
 		_resolve()
@@ -156,6 +170,7 @@ func _resolve() -> void:
 			Game.record_bluff(false)
 			text += "\n허세가 통했다."
 	else:
+		_deal_say("결판입니다. 패를 엽니다.")
 		await _reveal_opponent_cards()
 		var result := Poker3.compare(player_cards, opp_cards)
 		winner = 0 if result > 0 else (1 if result < 0 else -1)
@@ -174,6 +189,13 @@ func _resolve() -> void:
 		if player_raised_weak:
 			Game.record_bluff(true)
 			text += "\n허세가 들켰다. 소문이 퍼진다."
+	if winner == 0:
+		_deal_say("판돈 %d, 도전자에게." % betting.pot())
+	elif winner == 1:
+		_deal_say("판돈 %d, %s에게." % [betting.pot(), opp["name"]])
+	else:
+		_deal_say("무승부입니다. 판돈을 반씩 나눕니다.")
+	await _push_pot(winner)
 	var stacks := betting.payout(winner)
 	player_stack = stacks[0]
 	opp_stack = stacks[1]
@@ -336,6 +358,7 @@ func _deal_cards() -> void:
 		node.queue_free()
 	_card_nodes.clear()
 	_opp_card_nodes.clear()
+	_dealer_deal_motion()
 	for i in 3:
 		var mine := _make_card(player_cards[i], true, i == 0)
 		_card_nodes.append(mine)
@@ -371,8 +394,8 @@ func _make_card(card: int, face_up: bool, shown_to_both: bool) -> Node3D:
 	label.position = Vector3(0, 0.0045, 0)
 	label.visible = face_up
 	root.add_child(label)
-	root.position = Vector3(0, 0.82, -0.12)
 	add_child(root)
+	root.position = _dealer_hand.global_position if _dealer_hand else Vector3(0, 0.82, POT_HOME_Z)
 	return root
 
 
@@ -431,7 +454,7 @@ func _update_pot_visual() -> void:
 	var cylinder := _pot_mesh.mesh as CylinderMesh
 	var pot := betting.pot() if betting else 0
 	cylinder.height = clampf(0.01 * pot, 0.01, 0.35)
-	_pot_mesh.position.y = 0.805 + cylinder.height * 0.5
+	_pot_mesh.position = Vector3(_pot_x, 0.805 + cylinder.height * 0.5, _pot_z)
 
 
 func _mesh(mesh: Mesh, color: Color, at: Vector3, glow: bool = false) -> MeshInstance3D:
@@ -460,6 +483,101 @@ func _sphere(radius: float) -> SphereMesh:
 	return sphere
 
 
+# ---------------------------------------------------------------- dealer
+
+func _build_dealer() -> void:
+	# A skeleton croupier in a black vest and green visor, at the table's left side, facing the felt.
+	_dealer_root = Node3D.new()
+	_dealer_root.position = Vector3(-1.35, 0, -0.65)
+	# Faces the felt and turns a little toward the player.
+	_dealer_root.rotation.y = -2.1
+	add_child(_dealer_root)
+	var bone := Color(0.9, 0.87, 0.78)
+	var body := CapsuleMesh.new()
+	body.radius = 0.27
+	body.height = 1.0
+	_dealer_root.add_child(_mesh(body, Color(0.09, 0.08, 0.08), Vector3(0, 0.98, 0)))
+	var shirt := BoxMesh.new()
+	shirt.size = Vector3(0.2, 0.34, 0.05)
+	_dealer_root.add_child(_mesh(shirt, Color(0.93, 0.92, 0.88), Vector3(0, 1.22, -0.24)))
+	var bow := BoxMesh.new()
+	bow.size = Vector3(0.14, 0.05, 0.04)
+	_dealer_root.add_child(_mesh(bow, COLOR_RED, Vector3(0, 1.38, -0.27)))
+	var head := Node3D.new()
+	head.position = Vector3(0, 1.62, 0)
+	_dealer_root.add_child(head)
+	head.add_child(_mesh(_sphere(0.21), bone, Vector3.ZERO))
+	head.add_child(_mesh(_sphere(0.05), Color(0.05, 0.04, 0.04), Vector3(-0.075, 0.02, -0.18)))
+	head.add_child(_mesh(_sphere(0.05), Color(0.05, 0.04, 0.04), Vector3(0.075, 0.02, -0.18)))
+	var visor := CylinderMesh.new()
+	visor.top_radius = 0.2
+	visor.bottom_radius = 0.2
+	visor.height = 0.02
+	var visor_node := _mesh(visor, Color(0.12, 0.55, 0.32), Vector3(0, 0.12, -0.14))
+	visor_node.rotation.x = -0.35
+	visor_node.scale = Vector3(1.0, 1.0, 0.7)
+	head.add_child(visor_node)
+	var band := TorusMesh.new()
+	band.inner_radius = 0.19
+	band.outer_radius = 0.215
+	head.add_child(_mesh(band, Color(0.12, 0.55, 0.32), Vector3(0, 0.1, 0)))
+	for side in [-1, 1]:
+		var hand := Node3D.new()
+		hand.position = Vector3(0.22 * side, 0.86, -0.42)
+		hand.add_child(_mesh(_sphere(0.06), bone, Vector3.ZERO))
+		_dealer_root.add_child(hand)
+		if side == 1:
+			_dealer_hand = hand
+
+
+func _dealer_deal_motion() -> void:
+	if not _dealer_hand:
+		return
+	var base := _dealer_hand.position
+	var tween := create_tween()
+	for i in 3:
+		tween.tween_property(_dealer_hand, "position:z", base.z - 0.12, 0.08)
+		tween.tween_property(_dealer_hand, "position:z", base.z, 0.08)
+
+
+## Slides the pot toward the winner (seat 0 player, 1 opponent, -1 split stays put).
+func _push_pot(winner: int) -> void:
+	if winner < 0:
+		await get_tree().create_timer(0.5).timeout
+		return
+	# To the winner's side of the felt, beside (not on) their cards.
+	_pot_x = 0.5
+	_pot_z = 0.2 if winner == 0 else -0.7
+	var tween := create_tween().set_parallel(true)
+	tween.tween_property(_pot_mesh, "position:x", _pot_x, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(_pot_mesh, "position:z", _pot_z, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	await tween.finished
+
+
+func _announce_last() -> void:
+	if betting.history.is_empty():
+		return
+	var entry: Array = betting.history[betting.history.size() - 1]
+	var who: String = "도전자" if entry[0] == 0 else opp["name"]
+	var paid: int = entry[2]
+	var text := ""
+	match int(entry[1]):
+		BettingRound.Action.FOLD:
+			text = "%s, 폴드." % who
+		BettingRound.Action.CALL:
+			text = ("%s, 체크." % who) if paid == 0 else ("%s, 콜 %d." % [who, paid])
+		BettingRound.Action.RAISE:
+			text = "%s, 레이즈! 판돈 %d." % [who, betting.pot()]
+		BettingRound.Action.ALL_IN:
+			text = "%s, 올인! 판돈 %d." % [who, betting.pot()]
+	_deal_say(text)
+
+
+func _deal_say(text: String) -> void:
+	if _dealer_label:
+		_dealer_label.text = "딜러: " + text
+
+
 # ---------------------------------------------------------------- UI
 
 func _build_ui() -> void:
@@ -485,12 +603,22 @@ func _build_ui() -> void:
 	_status_label.size = Vector2(696, 24)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
+	# Bottom-left stack (speech, then hand info) that grows upward, clear of the monster's
+	# and the dealer's faces however many lines the dealer says.
+	var left_stack := VBoxContainer.new()
+	left_stack.add_theme_constant_override("separation", 10)
+	left_stack.anchor_left = 0.0
+	left_stack.anchor_right = 0.0
+	left_stack.anchor_top = 1.0
+	left_stack.anchor_bottom = 1.0
+	left_stack.offset_left = 24
+	left_stack.offset_right = 444
+	left_stack.offset_bottom = -86
+	left_stack.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	root.add_child(left_stack)
 	var speech_panel := PanelContainer.new()
 	speech_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(0, 0, 0, 0), 12, 14))
-	# Top left, clear of the monster's face.
-	speech_panel.position = Vector2(24, 68)
-	speech_panel.custom_minimum_size = Vector2(420, 0)
-	root.add_child(speech_panel)
+	left_stack.add_child(speech_panel)
 	var speech_column := VBoxContainer.new()
 	speech_column.add_theme_constant_override("separation", 8)
 	speech_panel.add_child(speech_column)
@@ -505,12 +633,16 @@ func _build_ui() -> void:
 	_tell_label.add_theme_font_size_override("font_size", 17)
 	_tell_label.add_theme_color_override("font_color", COLOR_GOLD)
 	speech_column.add_child(_tell_label)
+	_dealer_label = Label.new()
+	_dealer_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dealer_label.custom_minimum_size = Vector2(392, 0)
+	_dealer_label.add_theme_font_size_override("font_size", 17)
+	_dealer_label.add_theme_color_override("font_color", COLOR_DEALER)
+	speech_column.add_child(_dealer_label)
 
 	var info := PanelContainer.new()
 	info.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(0, 0, 0, 0), 10, 12))
-	info.position = Vector2(24, 560)
-	info.custom_minimum_size = Vector2(330, 0)
-	root.add_child(info)
+	left_stack.add_child(info)
 	_hand_label = Label.new()
 	_hand_label.add_theme_font_size_override("font_size", 16)
 	info.add_child(_hand_label)

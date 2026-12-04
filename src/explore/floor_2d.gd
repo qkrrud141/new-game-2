@@ -155,6 +155,12 @@ func _draw() -> void:
 		# Chip pile on the felt.
 		draw_circle(center + Vector2(-20, 10), 9, Color("e2553a"))
 		draw_circle(center + Vector2(4, 14), 9, COLOR_BRASS)
+		# Every table has a dealer at its left side: skeleton in a black vest with a green visor.
+		var dealer := _dealer_spot(center)
+		draw_circle(dealer, 17, Color("1b1714"))
+		draw_circle(dealer + Vector2(0, -2), 10, Color("e6dec7"))
+		draw_rect(Rect2(dealer + Vector2(-12, -14), Vector2(24, 6)), Color("1f8c52"))
+		draw_rect(Rect2(dealer + Vector2(-4, 10), Vector2(8, 5)), Color("e2553a"))
 
 
 func _build_walls() -> void:
@@ -176,6 +182,7 @@ func _build_tables() -> void:
 	for id in tables:
 		var center: Vector2 = tables[id]
 		_add_box(body, center, TABLE_SIZE + Vector2(12, 12))
+		_add_box(body, _dealer_spot(center), Vector2(34, 34))
 		var data := Game.opponent(id)
 		var label := Label.new()
 		label.text = data["name"] + ("  (이김)" if Game.defeated.has(id) else "")
@@ -234,7 +241,7 @@ func _update_prompt() -> void:
 		if Game.defeated.has(near_table):
 			_prompt_label.text = "%s · 이미 이긴 상대 (동료가 되었다)" % data["name"]
 		else:
-			_prompt_label.text = "E: %s의 포커 테이블에 앉기 · 상대 칩 %d" % [data["name"], data["chips"]]
+			_prompt_label.text = "E: %s의 포커 테이블에 앉기 · 상대 칩 %d · 딜러 있음" % [data["name"], data["chips"]]
 	elif on_stairs:
 		_prompt_label.text = "E: 2층으로 올라가기" if Game.all_defeated() else "계단이 잠겨 있다. 이 층의 두 테이블을 모두 이겨야 한다."
 	else:
@@ -249,6 +256,10 @@ func _interact() -> void:
 		Game.enter_table(near_table, player.position)
 	elif on_stairs and Game.all_defeated():
 		_show_message("프로토타입은 여기까지! 2층은 아직 만드는 중이에요.")
+
+
+func _dealer_spot(table_center: Vector2) -> Vector2:
+	return table_center + Vector2(-TABLE_SIZE.x * 0.5 - 30, 0)
 
 
 func _show_message(text: String) -> void:

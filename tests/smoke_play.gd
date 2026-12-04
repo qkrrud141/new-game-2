@@ -37,6 +37,8 @@ func _initialize() -> void:
 	game.enter_table("goblin", Vector2(400, 420))
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Table3D", "switched to 3D table")
+	_check(current_scene != null and current_scene.get("_dealer_root") != null, "the table has a dealer")
+	_check(current_scene != null and str(current_scene._dealer_label.text).begins_with("딜러:"), "the dealer announces the deal")
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 314
@@ -100,12 +102,13 @@ func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 	return resolved
 
 
+## Waits in real time (headless frames run much faster than the game's timers).
 func _wait_for_turn_or_result(table: Node) -> void:
-	for i in 300:
+	for i in 200:
 		if table._result_panel.visible or not table._call_button.disabled:
 			return
-		await process_frame
-	_check(false, "timed out waiting for the player's turn")
+		await create_timer(0.05).timeout
+	_check(false, "timed out waiting for the player's turn (10 s)")
 
 
 func _frames(n: int) -> void:
