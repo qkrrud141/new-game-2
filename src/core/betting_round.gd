@@ -20,11 +20,13 @@ var finished := false
 var history: Array = []
 
 
-func _init(player_stack: int, opponent_stack: int, ante: int, first_actor: int = 0) -> void:
+## `carried_pot` brings in chips already in the middle from an earlier betting round of the
+## same hand (for example the bet before a card exchange). It counts toward pot() and payout().
+func _init(player_stack: int, opponent_stack: int, ante: int, first_actor: int = 0, carried_pot: int = 0) -> void:
 	var ante0 := mini(ante, player_stack)
 	var ante1 := mini(ante, opponent_stack)
 	stacks = [player_stack - ante0, opponent_stack - ante1]
-	antes = ante0 + ante1
+	antes = ante0 + ante1 + carried_pot
 	actor = first_actor
 	if stacks[0] == 0 or stacks[1] == 0:
 		finished = true

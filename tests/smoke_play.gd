@@ -31,6 +31,9 @@ func _initialize() -> void:
 	await _seconds(3.5)
 	_check(current_scene != null and current_scene.name == "Table3D", "tap on a table walks there and sits down")
 	if current_scene != null and current_scene.name == "Table3D":
+		_check(current_scene._overlay.visible, "first visit: the dealer starts the tutorial")
+		current_scene._overlay_next.pressed.emit()
+		_check(current_scene._overlay_title.text.contains("2/"), "tutorial moves to the next page")
 		current_scene._leave_button.pressed.emit()
 		await _seconds(1.5)
 
@@ -39,11 +42,16 @@ func _initialize() -> void:
 	_check(current_scene != null and current_scene.name == "Table3D", "switched to 3D table")
 	_check(current_scene != null and current_scene.get("_dealer_root") != null, "the table has a dealer")
 	_check(current_scene != null and str(current_scene._dealer_label.text).begins_with("딜러:"), "the dealer announces the deal")
+	if current_scene._overlay.visible:
+		current_scene._overlay_skip.pressed.emit()
+	await _seconds(0.3)
+	_check(not current_scene._overlay.visible, "tutorial can be skipped")
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 314
 	var hands := await _play_hands(rng, 12)
 	print("SMOKE hands played: %d, soul chips now %d" % [hands, game.soul_chips])
+	print("SMOKE notebook: ", game.notebook.summary("goblin"))
 	_check(hands >= 1, "at least one hand resolved")
 
 	var table: Node = current_scene
@@ -65,6 +73,8 @@ func _initialize() -> void:
 				table._next_button.pressed.emit()
 			else:
 				break
+		elif table._exchange_row.visible and not table._keep_button.disabled:
+			table._keep_button.pressed.emit()
 		elif not table._all_in_button.disabled:
 			table._all_in_button.pressed.emit()
 		elif not table._call_button.disabled:
@@ -82,6 +92,7 @@ func _initialize() -> void:
 func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 	var table: Node = current_scene
 	var resolved := 0
+	var exchanges := 0
 	var guard := 0
 	while resolved < count and guard < 200:
 		guard += 1
@@ -92,6 +103,10 @@ func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 				break
 			table._next_button.pressed.emit()
 			continue
+		if table._exchange_row.visible and not table._keep_button.disabled:
+			exchanges += 1
+			[table._swap1_button, table._swap2_button, table._keep_button][rng.randi_range(0, 2)].pressed.emit()
+			continue
 		var options: Array = []
 		for button in [table._fold_button, table._call_button, table._call_button, table._raise_button, table._all_in_button]:
 			if not button.disabled:
@@ -99,6 +114,8 @@ func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 		if options.is_empty():
 			continue
 		options[rng.randi_range(0, options.size() - 1)].pressed.emit()
+	print("SMOKE exchanges done: %d" % exchanges)
+	_check(exchanges >= 1, "the exchange step happened")
 	return resolved
 
 
@@ -106,6 +123,8 @@ func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 func _wait_for_turn_or_result(table: Node) -> void:
 	for i in 200:
 		if table._result_panel.visible or not table._call_button.disabled:
+			return
+		if table._exchange_row.visible and not table._keep_button.disabled:
 			return
 		await create_timer(0.05).timeout
 	_check(false, "timed out waiting for the player's turn (10 s)")

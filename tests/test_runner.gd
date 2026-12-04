@@ -28,6 +28,10 @@ func _initialize() -> void:
 		"test_ai_plan_and_tells",
 		"test_ai_decisions_are_legal",
 		"test_chip_conservation_simulation",
+		"test_betting_carried_pot",
+		"test_ai_exchange_and_replan",
+		"test_ai_tilt",
+		"test_tell_notebook",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -300,4 +304,74 @@ func test_chip_conservation_simulation() -> bool:
 			break
 	check(not broken, "every hand finishes and conserves chips")
 	check(hands > 0, "simulated %d hands" % hands)
+	return true
+
+
+func test_betting_carried_pot() -> bool:
+	var first := BettingRound.new(30, 20, 2)
+	first.apply(BettingRound.Action.RAISE, 4)
+	first.apply(BettingRound.Action.CALL)
+	check(first.finished, "first round finished")
+	var second := BettingRound.new(first.stacks[0], first.stacks[1], 0, 0, first.pot())
+	check_eq(second.pot(), 12, "second round starts with the first round's pot")
+	check(not second.finished, "second round is open")
+	second.apply(BettingRound.Action.RAISE, 3)
+	second.apply(BettingRound.Action.CALL)
+	var stacks := second.payout(1)
+	check_eq(stacks[0] + stacks[1], 50, "chips conserved across two rounds")
+	check_eq(stacks[1], 14 - 3 + 18, "opponent wins both rounds' chips")
+	return true
+
+
+func test_ai_exchange_and_replan() -> bool:
+	var ai := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "t", 77)
+	var pair := [c(9, 0), c(9, 1), c(3, 2)]
+	check_eq(ai.choose_exchange(pair, OpponentAI.Plan.MEDIUM), -1, "keeps a pair")
+	var junk := [c(13, 0), c(4, 1), c(9, 2)]
+	check_eq(ai.choose_exchange(junk, OpponentAI.Plan.WEAK), 1, "swaps the lowest hidden card")
+	var junk2 := [c(2, 0), c(12, 1), c(5, 2)]
+	check_eq(ai.choose_exchange(junk2, OpponentAI.Plan.WEAK), 2, "never swaps the face-up card")
+	check_eq(ai.choose_exchange(junk, OpponentAI.Plan.STRONG), -1, "strong plan stands pat")
+	var stands := 0
+	var bluffer := OpponentAI.new(OpponentAI.Personality.BLUFFER, "b", 78)
+	for i in 1000:
+		if bluffer.choose_exchange(junk, OpponentAI.Plan.BLUFF) == -1:
+			stands += 1
+	check(stands > 650 and stands < 850, "bluffer stands pat to fake strength about 75%% (%d/1000)" % stands)
+	check_eq(ai.replan(OpponentAI.Plan.BLUFF, 0.2, true), OpponentAI.Plan.BLUFF, "pat bluff keeps bluffing")
+	check_eq(ai.replan(OpponentAI.Plan.WEAK, 0.9, false), OpponentAI.Plan.STRONG, "improved hand becomes strong")
+	return true
+
+
+func test_ai_tilt() -> bool:
+	var calm := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "a", 5)
+	var angry := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "b", 5)
+	angry.add_tilt(5)
+	check_eq(angry.tilt, OpponentAI.MAX_TILT, "tilt is capped")
+	var calm_bluffs := 0
+	var angry_bluffs := 0
+	for i in 2000:
+		if calm.make_plan(0.2) == OpponentAI.Plan.BLUFF:
+			calm_bluffs += 1
+		if angry.make_plan(0.2) == OpponentAI.Plan.BLUFF:
+			angry_bluffs += 1
+	check(angry_bluffs > calm_bluffs + 300, "tilted monster bluffs much more (%d vs %d)" % [angry_bluffs, calm_bluffs])
+	angry.add_tilt(-9)
+	check_eq(angry.tilt, 0, "tilt cools down to zero")
+	return true
+
+
+func test_tell_notebook() -> bool:
+	var book := TellNotebook.new()
+	book.record("goblin", "tap", OpponentAI.Plan.BLUFF)
+	book.record("goblin", "tap", OpponentAI.Plan.BLUFF)
+	book.record("goblin", "tap", OpponentAI.Plan.STRONG)
+	book.record("goblin", "", OpponentAI.Plan.BLUFF)
+	check_eq(book.count("goblin", "tap", "seen"), 3, "seen count")
+	check_eq(book.count("goblin", "tap", "bluff"), 2, "bluff count")
+	check_eq(book.count("goblin", "tap", "strong"), 1, "strong count")
+	check_eq(book.count("rat", "tap", "seen"), 0, "other opponent empty")
+	var lines := book.summary("goblin")
+	check_eq(lines.size(), 1, "one line per tell")
+	check(lines[0].contains("탁자 두드리기") and lines[0].contains("허세 2"), "summary text: " + lines[0])
 	return true

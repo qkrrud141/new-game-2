@@ -18,27 +18,46 @@ func _initialize() -> void:
 	_shot("1_floor.png")
 
 	game.enter_table("goblin", Vector2(400, 420))
-	await create_timer(2.6).timeout
-	_shot("2_table_deal.png")
-
+	await create_timer(1.6).timeout
 	var table: Node = current_scene
+	_shot("2_tutorial_page1.png")
+	table._overlay_next.pressed.emit()
+	await create_timer(0.3).timeout
+	_shot("3_tutorial_ranks.png")
+	table._overlay_skip.pressed.emit()
+
+	await _wait_turn(table)
+	await create_timer(1.2).timeout
+	_shot("4_first_bet_with_hint.png")
 	if not table._raise_button.disabled:
 		table._raise_button.pressed.emit()
-	for i in 400:
-		if table._result_panel.visible or not table._call_button.disabled:
-			break
-		await process_frame
-	await create_timer(0.6).timeout
-	_shot("3_table_after_raise.png")
-	if not table._result_panel.visible and not table._call_button.disabled:
+	elif not table._call_button.disabled:
 		table._call_button.pressed.emit()
-	for i in 400:
+	await _wait_turn(table)
+	await create_timer(0.4).timeout
+	_shot("5_after_raise.png")
+
+	for i in 12:
+		await _wait_turn(table)
 		if table._result_panel.visible:
 			break
-		await process_frame
-	await create_timer(0.5).timeout
-	_shot("4_table_result.png")
+		if table._exchange_row.visible and not table._keep_button.disabled:
+			_shot("6_exchange.png")
+			table._swap1_button.pressed.emit()
+		elif not table._call_button.disabled:
+			table._call_button.pressed.emit()
+	await create_timer(0.3).timeout
+	_shot("7_result.png")
 	quit()
+
+
+func _wait_turn(table: Node) -> void:
+	for i in 300:
+		if table._result_panel.visible or not table._call_button.disabled:
+			return
+		if table._exchange_row.visible and not table._keep_button.disabled:
+			return
+		await create_timer(0.05).timeout
 
 
 func _shot(file_name: String) -> void:

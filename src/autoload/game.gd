@@ -36,6 +36,10 @@ var current_opponent_id := ""
 var player_floor_position := Vector2.ZERO
 var has_floor_position := false
 var last_message := ""
+## Knowledge the player keeps even after losing a run (roguelike meta-progress).
+var notebook := TellNotebook.new()
+var tutorial_done := {}
+var hands_played := {}
 
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
@@ -74,6 +78,10 @@ func record_bluff(caught: bool) -> void:
 	bluff_attempts += 1
 	if caught:
 		bluffs_caught += 1
+
+
+func count_hand(game_id: String) -> void:
+	hands_played[game_id] = int(hands_played.get(game_id, 0)) + 1
 
 
 func mark_defeated(id: String) -> void:

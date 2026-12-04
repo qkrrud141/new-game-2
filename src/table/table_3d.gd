@@ -1,25 +1,59 @@
 extends Node3D
-## 3D gambling table (prototype): heads-up three-card poker against one floor monster.
-## Each player's first card is dealt face up, so both sides see part of the other's hand.
-## The monster shows a habit (tell) at the deal. Learning what each habit means is the game.
-## Every table has a dealer: it deals from its hand, calls out each bet and pushes the pot to the winner.
-## Placeholder art: the monster, dealer and table are built from primitive meshes.
+## 3D gambling table: heads-up three-card draw poker against one floor monster.
+##
+## A hand: ante -> 3 cards (first card face up for both) -> bet -> exchange one hidden card
+## -> bet -> showdown. A dealer deals, calls every bet and pushes the pot.
+## The first time at a poker table the dealer explains the rules, and for the first
+## GUIDED_HANDS hands it whispers advice. Habits (tells) seen in hands that reach a showdown
+## are written into the player's notebook, so reading monsters becomes a visible skill.
+## A monster that loses big gets tilted: it bluffs more and its face turns red.
+## Placeholder art: everything is built from primitive meshes.
 
+enum Phase { TUTORIAL, DEALING, BET, EXCHANGE, SHOWDOWN, RESULT }
+
+const GAME_ID := "poker"
 const ANTE := 2
 const EQUITY_SAMPLES := 300
 const WEAK_HAND_EQUITY := 0.45
 const OPPONENT_THINK_TIME := 0.9
+const GUIDED_HANDS := 2
+const TILT_POT := 8
+const POT_HOME := Vector2(0.0, -0.12)
+const PLAYER_PILE := Vector2(0.52, 0.4)
+const OPP_PILE := Vector2(0.62, -0.8)
+const BASE_FOV := 62.0
 
 const COLOR_TEXT := Color("ede6d8")
 const COLOR_MUTED := Color("a89f8e")
 const COLOR_BRASS := Color("d4a24c")
 const COLOR_GOLD := Color("f0c66e")
 const COLOR_RED := Color("e2553a")
-const COLOR_PANEL := Color(0.08, 0.067, 0.06, 0.92)
 const COLOR_DEALER := Color("9fc4b0")
-const POT_HOME_Z := -0.12
+const COLOR_HINT := Color("9cc7ff")
+const COLOR_PANEL := Color(0.08, 0.067, 0.06, 0.92)
 ## Bundled so Korean text and card suits also render on the web and on phones (no system fonts there).
 const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
+const SFX := {
+	"deal": preload("res://assets/sfx/deal.wav"),
+	"flip": preload("res://assets/sfx/flip.wav"),
+	"chip": preload("res://assets/sfx/chip.wav"),
+	"knock": preload("res://assets/sfx/knock.wav"),
+	"allin": preload("res://assets/sfx/allin.wav"),
+	"win": preload("res://assets/sfx/win.wav"),
+	"lose": preload("res://assets/sfx/lose.wav"),
+	"tick": preload("res://assets/sfx/tick.wav"),
+}
+
+const HAND_RANKS_TEXT := "센 순서\n1. 스트레이트 플러시   ♠5 ♠6 ♠7\n2. 트리플   ♥3 ♦3 ♣3\n3. 스트레이트   ♠5 ♥6 ♣7\n4. 플러시   ♦2 ♦7 ♦J\n5. 원페어   ♠K ♥K ♣2\n6. 하이카드   ♠A ♥9 ♣4\n(3장 포커는 스트레이트가 플러시보다 셉니다)"
+
+const TUTORIAL_PAGES := [
+	["어서 오세요, 도전자", "이 성에서는 칼 대신 칩으로 싸웁니다.\n오른쪽 위 '내 영혼 칩'이 당신의 목숨이에요. 0이 되면 끝입니다.\n상대의 칩을 모두 따면 그 몬스터는 당신 편이 됩니다."],
+	["3장 포커", "각자 카드 3장을 받고, 결판 때 더 센 패가 판돈을 가져갑니다.\n\n" + HAND_RANKS_TEXT],
+	["금테 카드", "금테 두른 첫 장은 서로 보이게 놓습니다.\n상대의 공개 카드를 보고 숨긴 두 장을 짐작하세요.\n상대도 당신의 금테 카드를 보고 있습니다."],
+	["베팅 버튼", "체크: 칩을 더 걸지 않고 넘기기\n레이즈: 판돈 올리기. 상대는 따라오거나 포기해야 합니다\n콜: 상대가 올린 만큼 따라가기\n폴드: 이번 판 포기. 이미 건 칩만 잃습니다\n올인: 가진 칩 전부\n\n약한 패라도 크게 올리면 상대가 겁먹고 포기할 수 있어요. 그게 허세입니다."],
+	["한 판의 순서", "① 참가비 2칩씩 걸고 카드 3장\n② 첫 번째 베팅\n③ 숨긴 카드 한 장 교환 (안 바꿔도 됩니다)\n④ 두 번째 베팅\n⑤ 결판\n\n상대가 카드를 안 바꾸면 자신 있다는 뜻… 이거나, 그런 척하는 겁니다."],
+	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 티를 냅니다. 왼쪽 아래 '버릇'을 보세요.\n결판이 나면 그 버릇이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요.\n첫 두 판은 제가 옆에서 귀띔해 드리죠. 행운을 빕니다."],
+]
 
 var opp: Dictionary
 var ai: OpponentAI
@@ -28,6 +62,8 @@ var rng := RandomNumberGenerator.new()
 var player_stack := 0
 var opp_stack := 0
 var betting: BettingRound
+var deck: Array[int] = []
+var deck_pos := 0
 var player_cards: Array[int] = []
 var opp_cards: Array[int] = []
 var opp_plan := 0
@@ -35,35 +71,62 @@ var opp_equity := 0.0
 var player_equity := 0.0
 var player_raised_weak := false
 var hand_over := true
+var phase := Phase.DEALING
+var bet_round := 0
+## [tell_id, plan] for each habit shown this hand; written to the notebook at a showdown.
+var tells_this_hand: Array = []
+var _stack_at_hand_start := 0
+var _tutorial_page := 0
+var _rules_only := false
 
 # 3D
+var _camera: Camera3D
 var _opp_root: Node3D
 var _opp_head: Node3D
+var _opp_head_material: StandardMaterial3D
 var _opp_right_hand: Node3D
+var _emote: Label3D
 var _card_nodes: Array[Node3D] = []
 var _opp_card_nodes: Array[Node3D] = []
 var _pot_mesh: MeshInstance3D
-var _pot_z := POT_HOME_Z
-var _pot_x := 0.0
+var _pot_x := POT_HOME.x
+var _pot_z := POT_HOME.y
+var _player_pile: MeshInstance3D
+var _opp_pile: MeshInstance3D
 var _dealer_root: Node3D
 var _dealer_hand: Node3D
 var _face_material: StandardMaterial3D
 var _back_material: StandardMaterial3D
+var _sfx_players := {}
 
 # UI
 var _status_label: Label
 var _speech_label: Label
 var _tell_label: Label
 var _dealer_label: Label
+var _hint_label: Label
 var _hand_label: Label
+var _notebook_label: Label
+var _bet_row: HBoxContainer
 var _fold_button: Button
 var _call_button: Button
 var _raise_button: Button
 var _all_in_button: Button
+var _exchange_row: HBoxContainer
+var _swap1_button: Button
+var _swap2_button: Button
+var _keep_button: Button
 var _result_panel: PanelContainer
 var _result_label: Label
 var _next_button: Button
 var _leave_button: Button
+var _banner: Label
+var _overlay: PanelContainer
+var _overlay_title: Label
+var _overlay_body: Label
+var _overlay_next: Button
+var _overlay_skip: Button
+var _rules_button: Button
 
 
 func _ready() -> void:
@@ -75,9 +138,15 @@ func _ready() -> void:
 	_build_world()
 	_build_opponent()
 	_build_dealer()
+	_build_sfx()
 	_build_ui()
 	_say(ai.line_for("greet"))
-	_start_hand()
+	_update_notebook()
+	_update_ui()
+	if not Game.tutorial_done.get(GAME_ID, false):
+		_show_tutorial()
+	else:
+		_start_hand()
 
 
 # ---------------------------------------------------------------- hand flow
@@ -87,112 +156,210 @@ func _start_hand() -> void:
 	if player_stack <= 0 or opp_stack <= 0:
 		_end_match()
 		return
+	phase = Phase.DEALING
 	hand_over = false
 	player_raised_weak = false
-	var deck := Poker3.new_deck(rng)
+	tells_this_hand.clear()
+	_stack_at_hand_start = player_stack
+	deck = Poker3.new_deck(rng)
 	player_cards = [deck[0], deck[1], deck[2]]
 	opp_cards = [deck[3], deck[4], deck[5]]
+	deck_pos = 6
+	bet_round = 1
 	betting = BettingRound.new(player_stack, opp_stack, ANTE, 0)
-	opp_equity = Poker3.estimate_equity(opp_cards, [player_cards[0]], EQUITY_SAMPLES, rng)
-	player_equity = Poker3.estimate_equity(player_cards, [opp_cards[0]], EQUITY_SAMPLES, rng)
+	_recompute_equity()
 	opp_plan = ai.make_plan(opp_equity)
 
-	_pot_z = POT_HOME_Z
-	_pot_x = 0.0
+	_pot_x = POT_HOME.x
+	_pot_z = POT_HOME.y
 	_reset_pose()
-	_deal_say("카드 나갑니다. 참가비는 %d씩, 첫 장은 서로 보이게 놓습니다." % ANTE)
+	_camera_reset()
+	_hint("")
+	_deal_say("카드 나갑니다. 참가비 %d씩, 첫 장은 서로 보이게 놓습니다." % ANTE)
 	_deal_cards()
 	_update_ui()
-	_set_buttons_enabled(false)
+	_show_rows()
 
-	var tell := ai.tell_for(opp_plan)
-	await get_tree().create_timer(0.7).timeout
-	_tell_label.text = "버릇: " + OpponentAI.tell_text(tell)
-	_play_tell(tell)
+	await get_tree().create_timer(0.8).timeout
+	_show_tell()
+	_begin_bet_round()
+
+
+func _begin_bet_round() -> void:
+	phase = Phase.BET
 	if betting.finished:
-		_resolve()
+		_after_betting()
 		return
-	_set_buttons_enabled(true)
+	_show_rows()
+	_guide_bet()
 
 
 func _on_player_action(action: int) -> void:
-	if hand_over or betting.finished or betting.actor != 0:
+	if phase != Phase.BET or betting.finished or betting.actor != 0:
 		return
+	_play("tick")
 	var amount := 0
 	if action == BettingRound.Action.RAISE:
 		amount = _player_raise_size()
 	if (action == BettingRound.Action.RAISE or action == BettingRound.Action.ALL_IN) and player_equity < WEAK_HAND_EQUITY:
 		player_raised_weak = true
 	betting.apply(action, amount)
-	_announce_last()
-	_update_ui()
+	_after_action(0)
 	if betting.finished:
-		_resolve()
+		_after_betting()
 		return
-	_set_buttons_enabled(false)
+	_show_rows()
 	await get_tree().create_timer(OPPONENT_THINK_TIME).timeout
 	_opponent_turn()
 
 
 func _opponent_turn() -> void:
+	if phase != Phase.BET or betting.finished:
+		return
 	var to_call := betting.to_call(1)
 	var decision := ai.decide(opp_plan, opp_equity, to_call, betting.pot(), betting.can_raise(1), betting.max_raise(1), Game.bluff_reputation())
 	var action: int = decision["action"]
 	match action:
 		BettingRound.Action.FOLD:
 			_say(ai.line_for("fold"))
+			_emote_show("쳇", COLOR_MUTED)
 		BettingRound.Action.RAISE, BettingRound.Action.ALL_IN:
 			_say(ai.line_for("raise"))
+			_emote_show("!", COLOR_RED)
 		_:
 			_say(ai.line_for("check" if to_call == 0 else "call"))
+			_emote_show("…", COLOR_TEXT)
 	_react(action)
 	betting.apply(action, decision["amount"])
-	_announce_last()
-	_update_ui()
+	_after_action(1)
 	if betting.finished:
-		_resolve()
+		_after_betting()
 	else:
-		_set_buttons_enabled(true)
+		_show_rows()
+		_guide_bet()
+
+
+## Shared feedback after either seat acts: dealer call, chip toss, all-in punch.
+func _after_action(seat: int) -> void:
+	_announce_last()
+	var entry: Array = betting.history[betting.history.size() - 1]
+	if int(entry[2]) > 0:
+		_toss_chip(seat)
+	if betting.stacks[seat] == 0 and int(entry[1]) != BettingRound.Action.FOLD:
+		_play("allin")
+		_camera_punch()
+	_update_ui()
+
+
+func _after_betting() -> void:
+	if betting.folded >= 0:
+		_resolve()
+	elif bet_round == 1:
+		_begin_exchange()
+	else:
+		_resolve()
+
+
+func _begin_exchange() -> void:
+	phase = Phase.EXCHANGE
+	_deal_say("교환 시간입니다. 숨긴 카드 한 장을 바꿀 수 있어요.")
+	_swap1_button.text = "%s 바꾸기" % Poker3.card_label(player_cards[1])
+	_swap2_button.text = "%s 바꾸기" % Poker3.card_label(player_cards[2])
+	_show_rows()
+	if _guided():
+		if Poker3.category_of(Poker3.evaluate(player_cards)) >= Poker3.Category.PAIR:
+			_hint("%s이(가) 있으니 그대로 가는 게 좋아요." % Poker3.hand_name(player_cards))
+		else:
+			var low := 1 if Poker3.rank_of(player_cards[1]) <= Poker3.rank_of(player_cards[2]) else 2
+			_hint("페어가 없네요. 보통은 가장 낮은 숨긴 카드(%s)를 바꿉니다." % Poker3.card_label(player_cards[low]))
+
+
+func _on_exchange(index: int) -> void:
+	if phase != Phase.EXCHANGE:
+		return
+	phase = Phase.DEALING
+	_play("tick")
+	_show_rows()
+	_hint("")
+	var player_text := "도전자, 그대로."
+	if index > 0:
+		player_cards[index] = _draw_card()
+		await _replace_card(_card_nodes, index, player_cards[index], true)
+		player_text = "도전자, 한 장 교체."
+	await get_tree().create_timer(0.5).timeout
+
+	var opp_index := ai.choose_exchange(opp_cards, opp_plan)
+	var opp_text := "%s, 그대로 갑니다." % opp["name"]
+	if opp_index > 0:
+		opp_cards[opp_index] = _draw_card()
+		_say(ai.line_for("swap"))
+		await _replace_card(_opp_card_nodes, opp_index, opp_cards[opp_index], false)
+		opp_text = "%s, 한 장 교체." % opp["name"]
+	else:
+		_say(ai.line_for("stand"))
+		_emote_show("후후", COLOR_GOLD)
+	_deal_say(player_text + " " + opp_text)
+
+	_recompute_equity()
+	opp_plan = ai.replan(opp_plan, opp_equity, opp_index < 0)
+	_update_ui()
+	await get_tree().create_timer(0.7).timeout
+	_show_tell()
+
+	if betting.stacks[0] == 0 or betting.stacks[1] == 0:
+		_resolve()
+		return
+	bet_round = 2
+	betting = BettingRound.new(betting.stacks[0], betting.stacks[1], 0, 0, betting.pot())
+	_deal_say("두 번째 베팅입니다. 도전자부터.")
+	_update_ui()
+	_begin_bet_round()
 
 
 func _resolve() -> void:
+	phase = Phase.SHOWDOWN
 	hand_over = true
-	_set_buttons_enabled(false)
+	_show_rows()
+	_hint("")
 	var winner := -1
-	var text := ""
+	var lines: Array[String] = []
+	var showdown := betting.folded < 0
 	if betting.folded == 0:
 		winner = 1
-		text = "포기했다. 판돈 %d은(는) %s의 것." % [betting.pot(), opp["name"]]
+		lines.append("포기했다. 판돈 %d은(는) %s의 것." % [betting.pot(), opp["name"]])
 	elif betting.folded == 1:
 		winner = 0
-		text = "%s이(가) 포기했다! 판돈 %d을(를) 가져왔다." % [opp["name"], betting.pot()]
+		lines.append("%s이(가) 포기했다! 판돈 %d 획득." % [opp["name"], betting.pot()])
 		if player_raised_weak:
 			Game.record_bluff(false)
-			text += "\n허세가 통했다."
+			lines.append("허세가 통했다.")
 	else:
 		_deal_say("결판입니다. 패를 엽니다.")
+		_camera_punch()
 		await _reveal_opponent_cards()
 		var result := Poker3.compare(player_cards, opp_cards)
 		winner = 0 if result > 0 else (1 if result < 0 else -1)
 		var mine := Poker3.hand_name(player_cards)
 		var theirs := Poker3.hand_name(opp_cards)
 		if winner == 0:
-			text = "승리! 내 %s vs 상대 %s. 판돈 %d 획득." % [mine, theirs, betting.pot()]
+			lines.append("승리! 내 %s vs 상대 %s." % [mine, theirs])
 		elif winner == 1:
-			text = "패배… 내 %s vs 상대 %s. 판돈 %d을(를) 잃었다." % [mine, theirs, betting.pot()]
+			lines.append("패배… 내 %s vs 상대 %s." % [mine, theirs])
 		else:
-			text = "무승부. 둘 다 %s. 판돈을 나눴다." % mine
+			lines.append("무승부. 둘 다 %s." % mine)
 		var revealed := []
 		for card in opp_cards:
 			revealed.append(Poker3.card_label(card))
-		text += "\n상대 패: " + " ".join(revealed)
+		lines.append("상대 패: " + " ".join(revealed))
 		if player_raised_weak:
 			Game.record_bluff(true)
-			text += "\n허세가 들켰다. 소문이 퍼진다."
+			lines.append("허세가 들켰다. 소문이 퍼진다.")
+
+	var pot := betting.pot()
 	if winner == 0:
-		_deal_say("판돈 %d, 도전자에게." % betting.pot())
+		_deal_say("판돈 %d, 도전자에게." % pot)
 	elif winner == 1:
-		_deal_say("판돈 %d, %s에게." % [betting.pot(), opp["name"]])
+		_deal_say("판돈 %d, %s에게." % [pot, opp["name"]])
 	else:
 		_deal_say("무승부입니다. 판돈을 반씩 나눕니다.")
 	await _push_pot(winner)
@@ -200,8 +367,36 @@ func _resolve() -> void:
 	player_stack = stacks[0]
 	opp_stack = stacks[1]
 	Game.soul_chips = player_stack
+	Game.count_hand(GAME_ID)
+	phase = Phase.RESULT
 	_update_ui()
 
+	var net := player_stack - _stack_at_hand_start
+	if winner == 0:
+		_play("win")
+		_show_banner(("상대 포기! +%d" if not showdown else "승리 +%d") % net, COLOR_GOLD)
+		_say(ai.line_for("lose"))
+		_emote_show("으윽", COLOR_RED)
+	elif winner == 1:
+		_play("lose")
+		_camera_shake()
+		_show_banner(("포기 %d" if not showdown else "패배 %d") % net, COLOR_RED if showdown else COLOR_MUTED)
+		_say(ai.line_for("win"))
+		_emote_show("크크", COLOR_GOLD)
+	else:
+		_show_banner("무승부", COLOR_TEXT)
+
+	if showdown and not tells_this_hand.is_empty():
+		for t in tells_this_hand:
+			Game.notebook.record(opp["id"], t[0], t[1])
+		_update_notebook()
+		lines.append("본 버릇을 수첩에 적었다.")
+
+	var tilt_line := _update_tilt(winner, pot)
+	if tilt_line != "":
+		lines.append(tilt_line)
+
+	var text := "\n".join(lines)
 	if opp_stack <= 0 or player_stack <= 0:
 		_end_match(text)
 	else:
@@ -210,22 +405,27 @@ func _resolve() -> void:
 
 func _end_match(prefix: String = "") -> void:
 	hand_over = true
-	_set_buttons_enabled(false)
+	phase = Phase.RESULT
+	_show_rows()
 	var text := prefix
 	if text != "":
 		text += "\n\n"
 	if opp_stack <= 0:
 		Game.mark_defeated(opp["id"])
-		_say(ai.line_for("fold"))
+		_say(ai.line_for("lose"))
+		_deal_say("%s의 칩이 바닥났습니다. 이 테이블은 도전자의 승리!" % opp["name"])
+		_show_banner("완승!", COLOR_GOLD)
 		text += "%s의 칩을 모두 땄다!\n%s이(가) 동료가 되었다: %s" % [opp["name"], opp["name"], opp["companion"]]
 		_show_result(text, false)
 	else:
+		_deal_say("영혼 칩이 바닥났습니다…")
 		text += "영혼 칩을 모두 잃었다…"
 		_show_result(text, false)
 		_leave_button.text = "처음부터 다시"
 
 
 func _leave() -> void:
+	_play("tick")
 	if player_stack <= 0:
 		Game.game_over()
 		return
@@ -235,8 +435,124 @@ func _leave() -> void:
 	Game.leave_table(message, opp_stack)
 
 
+func _draw_card() -> int:
+	var card := deck[deck_pos]
+	deck_pos += 1
+	return card
+
+
+func _recompute_equity() -> void:
+	opp_equity = Poker3.estimate_equity(opp_cards, [player_cards[0]], EQUITY_SAMPLES, rng)
+	player_equity = Poker3.estimate_equity(player_cards, [opp_cards[0]], EQUITY_SAMPLES, rng)
+
+
 func _player_raise_size() -> int:
 	return clampi(maxi(2, floori(betting.pot() * 0.5)), 1, maxi(betting.max_raise(0), 1))
+
+
+func _show_tell() -> void:
+	var tell := ai.tell_for(opp_plan)
+	_tell_label.text = "버릇: " + OpponentAI.tell_text(tell)
+	_tell_label.visible = true
+	if tell != "":
+		tells_this_hand.append([tell, opp_plan])
+	_play_tell(tell)
+
+
+## Returns a line for the result text when the monster's mood changed.
+func _update_tilt(winner: int, pot: int) -> String:
+	var before := ai.tilt
+	if winner == 0 and (pot >= TILT_POT or betting.folded == 1):
+		ai.add_tilt(1)
+	elif winner == 1:
+		ai.add_tilt(-1)
+	_update_tilt_visual()
+	if ai.tilt > before:
+		_say(ai.line_for("tilt"))
+		_emote_show("열받음!", COLOR_RED)
+		_deal_say("%s, 열이 올랐네요. 허세가 늘 겁니다." % opp["name"])
+		return "%s이(가) 열받았다! (분노 %d/%d)" % [opp["name"], ai.tilt, OpponentAI.MAX_TILT]
+	if ai.tilt < before:
+		return "%s이(가) 조금 진정했다." % opp["name"]
+	return ""
+
+
+# ---------------------------------------------------------------- dealer guidance
+
+func _guided() -> bool:
+	return int(Game.hands_played.get(GAME_ID, 0)) < GUIDED_HANDS
+
+
+func _guide_bet() -> void:
+	if not _guided() or betting.actor != 0:
+		return
+	var to_call := betting.to_call(0)
+	var hand_text := Poker3.hand_name(player_cards)
+	var text := ""
+	if player_equity >= 0.72:
+		text = "패가 셉니다(%s). 레이즈로 판돈을 키우세요." % hand_text
+	elif player_equity >= 0.5:
+		text = ("나쁘지 않아요(%s). 체크로 지켜보거나 작게 레이즈." % hand_text) if to_call == 0 else ("따라가 볼 만해요(%s). 콜을 추천해요." % hand_text)
+	elif to_call == 0:
+		text = "약한 패예요(%s). 체크로 넘기고 교환을 노리세요. 상대가 약해 보이면 허세 레이즈도 방법이에요." % hand_text
+	else:
+		text = "약한 패에 상대가 올렸네요. 폴드하면 손해가 작아요. 버릇이 허세를 가리키면 콜!"
+	if not tells_this_hand.is_empty():
+		text += " 방금 본 버릇은 결판까지 가면 수첩에 뜻이 쌓여요."
+	_hint(text)
+
+
+func _hint(text: String) -> void:
+	_hint_label.text = "" if text == "" else "딜러 귀띔: " + text
+	_hint_label.visible = text != ""
+
+
+func _show_tutorial() -> void:
+	phase = Phase.TUTORIAL
+	_tutorial_page = 0
+	_rules_only = false
+	_show_rows()
+	_deal_say("처음이시군요. 규칙부터 알려 드리죠.")
+	_render_tutorial_page()
+	_overlay.visible = true
+
+
+func _render_tutorial_page() -> void:
+	var page: Array = TUTORIAL_PAGES[_tutorial_page]
+	_overlay_title.text = "딜러의 설명 %d/%d · %s" % [_tutorial_page + 1, TUTORIAL_PAGES.size(), page[0]]
+	_overlay_body.text = page[1]
+	_overlay_next.text = "시작하기" if _tutorial_page == TUTORIAL_PAGES.size() - 1 else "다음"
+	_overlay_skip.visible = _tutorial_page < TUTORIAL_PAGES.size() - 1
+
+
+func _on_overlay_next() -> void:
+	_play("tick")
+	if _rules_only:
+		_overlay.visible = false
+		return
+	if _tutorial_page < TUTORIAL_PAGES.size() - 1:
+		_tutorial_page += 1
+		_render_tutorial_page()
+	else:
+		_finish_tutorial()
+
+
+func _finish_tutorial() -> void:
+	_overlay.visible = false
+	Game.tutorial_done[GAME_ID] = true
+	_start_hand()
+
+
+func _on_rules_pressed() -> void:
+	_play("tick")
+	if phase == Phase.TUTORIAL:
+		return
+	_rules_only = true
+	_overlay_title.text = "족보와 규칙"
+	_overlay_body.text = HAND_RANKS_TEXT + "\n\n" + TUTORIAL_PAGES[4][1]
+	_overlay_next.text = "닫기"
+	_overlay_skip.visible = false
+	_overlay.visible = true
 
 
 # ---------------------------------------------------------------- 3D scene
@@ -259,15 +575,14 @@ func _build_world() -> void:
 	lamp.omni_range = 5.0
 	lamp.shadow_enabled = true
 	add_child(lamp)
-	var bulb := _mesh(_sphere(0.06), Color(1.0, 0.85, 0.55), lamp.position, true)
-	add_child(bulb)
+	add_child(_mesh(_sphere(0.06), Color(1.0, 0.85, 0.55), lamp.position, true))
 
-	var camera := Camera3D.new()
-	camera.position = Vector3(0, 1.5, 1.4)
-	camera.fov = 62.0
-	add_child(camera)
-	camera.look_at(Vector3(0, 1.0, -0.6))
-	camera.current = true
+	_camera = Camera3D.new()
+	_camera.position = Vector3(0, 1.5, 1.4)
+	_camera.fov = BASE_FOV
+	add_child(_camera)
+	_camera.look_at(Vector3(0, 1.0, -0.6))
+	_camera.current = true
 
 	var floor_mesh := PlaneMesh.new()
 	floor_mesh.size = Vector2(10, 10)
@@ -289,12 +604,12 @@ func _build_world() -> void:
 	leg.height = 0.76
 	add_child(_mesh(leg, Color(0.25, 0.16, 0.1), Vector3(0, 0.38, -0.25)))
 
-	var pot := CylinderMesh.new()
-	pot.top_radius = 0.08
-	pot.bottom_radius = 0.08
-	pot.height = 0.02
-	_pot_mesh = _mesh(pot, COLOR_RED, Vector3(0, 0.815, -0.12))
+	_pot_mesh = _mesh(_chip_cylinder(0.08), COLOR_RED, Vector3(POT_HOME.x, 0.815, POT_HOME.y))
 	add_child(_pot_mesh)
+	_player_pile = _mesh(_chip_cylinder(0.07), COLOR_BRASS, Vector3(PLAYER_PILE.x, 0.815, PLAYER_PILE.y))
+	add_child(_player_pile)
+	_opp_pile = _mesh(_chip_cylinder(0.07), COLOR_BRASS.darkened(0.2), Vector3(OPP_PILE.x, 0.815, OPP_PILE.y))
+	add_child(_opp_pile)
 
 	_face_material = _material(Color(0.95, 0.92, 0.85))
 	_back_material = _material(Color(0.45, 0.13, 0.1))
@@ -314,7 +629,9 @@ func _build_opponent() -> void:
 	_opp_head = Node3D.new()
 	_opp_head.position = Vector3(0, 1.55, 0)
 	_opp_root.add_child(_opp_head)
-	_opp_head.add_child(_mesh(_sphere(0.25), color, Vector3(0, 0.17, 0)))
+	var head_mesh := _mesh(_sphere(0.25), color, Vector3(0, 0.17, 0))
+	_opp_head_material = head_mesh.material_override as StandardMaterial3D
+	_opp_head.add_child(head_mesh)
 	_opp_head.add_child(_mesh(_sphere(0.045), COLOR_GOLD, Vector3(-0.09, 0.2, 0.22), true))
 	_opp_head.add_child(_mesh(_sphere(0.045), COLOR_GOLD, Vector3(0.09, 0.2, 0.22), true))
 
@@ -339,8 +656,7 @@ func _build_opponent() -> void:
 			var ear_node := _mesh(_sphere(0.11), color.lightened(0.15), Vector3(0.2 * side, 0.4, 0))
 			ear_node.scale = Vector3(1, 1, 0.35)
 			_opp_head.add_child(ear_node)
-		var snout := _mesh(_sphere(0.08), color.lightened(0.2), Vector3(0, 0.1, 0.24))
-		_opp_head.add_child(snout)
+		_opp_head.add_child(_mesh(_sphere(0.08), color.lightened(0.2), Vector3(0, 0.1, 0.24)))
 
 	for side in [-1, 1]:
 		var hand := Node3D.new()
@@ -350,146 +666,23 @@ func _build_opponent() -> void:
 		if side == 1:
 			_opp_right_hand = hand
 
+	_emote = Label3D.new()
+	_emote.font = UI_FONT
+	_emote.font_size = 72
+	_emote.pixel_size = 0.0035
+	_emote.outline_size = 18
+	_emote.outline_modulate = Color(0, 0, 0, 0.85)
+	_emote.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_emote.no_depth_test = true
+	_emote.position = Vector3(0.32, 1.85, 0.15)
+	_emote.visible = false
+	_opp_root.add_child(_emote)
 
-func _deal_cards() -> void:
-	for node in _card_nodes:
-		node.queue_free()
-	for node in _opp_card_nodes:
-		node.queue_free()
-	_card_nodes.clear()
-	_opp_card_nodes.clear()
-	_dealer_deal_motion()
-	for i in 3:
-		var mine := _make_card(player_cards[i], true, i == 0)
-		_card_nodes.append(mine)
-		_slide_in(mine, Vector3(-0.2 + i * 0.2, 0.812, 0.4), i * 0.08)
-		var theirs := _make_card(opp_cards[i], i == 0, i == 0)
-		_opp_card_nodes.append(theirs)
-		_slide_in(theirs, Vector3(-0.2 + i * 0.2, 0.812, -0.55), 0.04 + i * 0.08)
-
-
-func _make_card(card: int, face_up: bool, shown_to_both: bool) -> Node3D:
-	var root := Node3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.16, 0.006, 0.23)
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = box
-	mesh.material_override = _face_material if face_up else _back_material
-	mesh.name = "Body"
-	root.add_child(mesh)
-	if shown_to_both:
-		var frame := BoxMesh.new()
-		frame.size = Vector3(0.18, 0.004, 0.25)
-		root.add_child(_mesh(frame, COLOR_BRASS, Vector3(0, -0.002, 0)))
-	var label := Label3D.new()
-	label.name = "Face"
-	label.text = Poker3.card_label(card)
-	label.font = UI_FONT
-	# "♥10" is one character longer than the rest; shrink it to stay on the card.
-	label.font_size = 64 if label.text.length() > 2 else 80
-	label.pixel_size = 0.0012
-	label.outline_size = 0
-	label.modulate = Color(0.75, 0.1, 0.08) if Poker3.is_red(card) else Color(0.08, 0.07, 0.06)
-	label.rotation.x = -PI * 0.5
-	label.position = Vector3(0, 0.0045, 0)
-	label.visible = face_up
-	root.add_child(label)
-	add_child(root)
-	root.position = _dealer_hand.global_position if _dealer_hand else Vector3(0, 0.82, POT_HOME_Z)
-	return root
-
-
-func _slide_in(node: Node3D, target: Vector3, delay: float) -> void:
-	var tween := create_tween()
-	tween.tween_interval(delay)
-	tween.tween_property(node, "position", target, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-
-
-func _reveal_opponent_cards() -> void:
-	for i in range(1, 3):
-		var node := _opp_card_nodes[i]
-		var tween := create_tween()
-		tween.tween_property(node, "scale:x", 0.0, 0.12)
-		await tween.finished
-		(node.get_node("Body") as MeshInstance3D).material_override = _face_material
-		(node.get_node("Face") as Label3D).visible = true
-		var back := create_tween()
-		back.tween_property(node, "scale:x", 1.0, 0.12)
-		await back.finished
-	await get_tree().create_timer(0.4).timeout
-
-
-func _play_tell(tell: String) -> void:
-	if tell == "tap" and _opp_right_hand:
-		var base := _opp_right_hand.position
-		var tween := create_tween()
-		for i in 5:
-			tween.tween_property(_opp_right_hand, "position:y", base.y + 0.06, 0.09)
-			tween.tween_property(_opp_right_hand, "position:y", base.y, 0.09)
-	elif tell == "look_away" and _opp_head:
-		var tween := create_tween()
-		tween.tween_property(_opp_head, "rotation:y", 0.75, 0.25)
-		tween.tween_interval(1.1)
-		tween.tween_property(_opp_head, "rotation:y", 0.0, 0.35)
-
-
-func _react(action: int) -> void:
-	var tween := create_tween()
-	if action == BettingRound.Action.RAISE or action == BettingRound.Action.ALL_IN:
-		tween.tween_property(_opp_root, "position:z", -1.36, 0.15)
-		tween.tween_property(_opp_root, "position:z", -1.5, 0.3)
-	elif action == BettingRound.Action.FOLD:
-		tween.tween_property(_opp_head, "rotation:x", 0.45, 0.3)
-	else:
-		tween.tween_property(_opp_head, "rotation:x", 0.2, 0.12)
-		tween.tween_property(_opp_head, "rotation:x", 0.0, 0.18)
-
-
-func _reset_pose() -> void:
-	_opp_root.position = Vector3(0, 0, -1.5)
-	_opp_head.rotation = Vector3.ZERO
-
-
-func _update_pot_visual() -> void:
-	var cylinder := _pot_mesh.mesh as CylinderMesh
-	var pot := betting.pot() if betting else 0
-	cylinder.height = clampf(0.01 * pot, 0.01, 0.35)
-	_pot_mesh.position = Vector3(_pot_x, 0.805 + cylinder.height * 0.5, _pot_z)
-
-
-func _mesh(mesh: Mesh, color: Color, at: Vector3, glow: bool = false) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	node.mesh = mesh
-	node.material_override = _material(color, glow)
-	node.position = at
-	return node
-
-
-func _material(color: Color, glow: bool = false) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.8
-	if glow:
-		material.emission_enabled = true
-		material.emission = color
-		material.emission_energy_multiplier = 1.5
-	return material
-
-
-func _sphere(radius: float) -> SphereMesh:
-	var sphere := SphereMesh.new()
-	sphere.radius = radius
-	sphere.height = radius * 2.0
-	return sphere
-
-
-# ---------------------------------------------------------------- dealer
 
 func _build_dealer() -> void:
-	# A skeleton croupier in a black vest and green visor, at the table's left side, facing the felt.
+	# A skeleton croupier in a black vest and green visor, at the table's far left, facing the felt.
 	_dealer_root = Node3D.new()
 	_dealer_root.position = Vector3(-1.35, 0, -0.65)
-	# Faces the felt and turns a little toward the player.
 	_dealer_root.rotation.y = -2.1
 	add_child(_dealer_root)
 	var bone := Color(0.9, 0.87, 0.78)
@@ -530,28 +723,270 @@ func _build_dealer() -> void:
 			_dealer_hand = hand
 
 
-func _dealer_deal_motion() -> void:
+func _build_sfx() -> void:
+	for key in SFX:
+		var player := AudioStreamPlayer.new()
+		player.stream = SFX[key]
+		player.volume_db = -4.0
+		add_child(player)
+		_sfx_players[key] = player
+
+
+func _play(key: String) -> void:
+	var player: AudioStreamPlayer = _sfx_players.get(key)
+	if player:
+		player.play()
+
+
+func _deal_cards() -> void:
+	for node in _card_nodes:
+		node.queue_free()
+	for node in _opp_card_nodes:
+		node.queue_free()
+	_card_nodes.clear()
+	_opp_card_nodes.clear()
+	_dealer_deal_motion(3)
+	for i in 3:
+		var mine := _make_card(player_cards[i], true, i == 0)
+		_card_nodes.append(mine)
+		_slide_in(mine, _card_spot(true, i), i * 0.12)
+		var theirs := _make_card(opp_cards[i], i == 0, i == 0)
+		_opp_card_nodes.append(theirs)
+		_slide_in(theirs, _card_spot(false, i), 0.06 + i * 0.12)
+	for i in 6:
+		get_tree().create_timer(i * 0.06).timeout.connect(_play.bind("deal"))
+
+
+func _card_spot(mine: bool, index: int) -> Vector3:
+	return Vector3(-0.2 + index * 0.2, 0.812, 0.4 if mine else -0.55)
+
+
+## Old card flies back to the dealer, a new one slides in. Opponent's new card stays face down.
+func _replace_card(nodes: Array[Node3D], index: int, card: int, mine: bool) -> void:
+	var old := nodes[index]
+	_dealer_deal_motion(1)
+	var away := create_tween()
+	away.tween_property(old, "position", _dealer_hand.global_position, 0.22)
+	await away.finished
+	old.queue_free()
+	var fresh := _make_card(card, mine, false)
+	nodes[index] = fresh
+	_play("deal")
+	_slide_in(fresh, _card_spot(mine, index), 0.0)
+	await get_tree().create_timer(0.3).timeout
+
+
+func _make_card(card: int, face_up: bool, shown_to_both: bool) -> Node3D:
+	var root := Node3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.16, 0.006, 0.23)
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = box
+	mesh.material_override = _face_material if face_up else _back_material
+	mesh.name = "Body"
+	root.add_child(mesh)
+	if shown_to_both:
+		var frame := BoxMesh.new()
+		frame.size = Vector3(0.18, 0.004, 0.25)
+		root.add_child(_mesh(frame, COLOR_BRASS, Vector3(0, -0.002, 0)))
+	var label := Label3D.new()
+	label.name = "Face"
+	label.text = Poker3.card_label(card)
+	label.font = UI_FONT
+	# "♥10" is one character longer than the rest; shrink it to stay on the card.
+	label.font_size = 64 if label.text.length() > 2 else 80
+	label.pixel_size = 0.0012
+	label.outline_size = 0
+	label.modulate = Color(0.75, 0.1, 0.08) if Poker3.is_red(card) else Color(0.08, 0.07, 0.06)
+	label.rotation.x = -PI * 0.5
+	label.position = Vector3(0, 0.0045, 0)
+	label.visible = face_up
+	root.add_child(label)
+	add_child(root)
+	root.position = _dealer_hand.global_position if _dealer_hand else Vector3(0, 0.82, POT_HOME.y)
+	return root
+
+
+func _slide_in(node: Node3D, target: Vector3, delay: float) -> void:
+	var tween := create_tween()
+	tween.tween_interval(delay)
+	tween.tween_property(node, "position", target, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _reveal_opponent_cards() -> void:
+	for i in range(1, 3):
+		var node := _opp_card_nodes[i]
+		var tween := create_tween()
+		tween.tween_property(node, "scale:x", 0.0, 0.14)
+		await tween.finished
+		(node.get_node("Body") as MeshInstance3D).material_override = _face_material
+		(node.get_node("Face") as Label3D).visible = true
+		_play("flip")
+		var back := create_tween()
+		back.tween_property(node, "scale:x", 1.0, 0.14)
+		await back.finished
+		await get_tree().create_timer(0.45).timeout
+
+
+func _play_tell(tell: String) -> void:
+	if tell == "tap" and _opp_right_hand:
+		var base := _opp_right_hand.position
+		var tween := create_tween()
+		for i in 5:
+			tween.tween_property(_opp_right_hand, "position:y", base.y + 0.06, 0.09)
+			tween.tween_callback(_play.bind("knock"))
+			tween.tween_property(_opp_right_hand, "position:y", base.y, 0.09)
+	elif tell == "look_away" and _opp_head:
+		var tween := create_tween()
+		tween.tween_property(_opp_head, "rotation:y", 0.75, 0.25)
+		tween.tween_interval(1.1)
+		tween.tween_property(_opp_head, "rotation:y", 0.0, 0.35)
+
+
+func _react(action: int) -> void:
+	var tween := create_tween()
+	if action == BettingRound.Action.RAISE or action == BettingRound.Action.ALL_IN:
+		tween.tween_property(_opp_root, "position:z", -1.36, 0.15)
+		tween.tween_property(_opp_root, "position:z", -1.5, 0.3)
+	elif action == BettingRound.Action.FOLD:
+		tween.tween_property(_opp_head, "rotation:x", 0.45, 0.3)
+	else:
+		tween.tween_property(_opp_head, "rotation:x", 0.2, 0.12)
+		tween.tween_property(_opp_head, "rotation:x", 0.0, 0.18)
+
+
+func _reset_pose() -> void:
+	_opp_root.position = Vector3(0, 0, -1.5)
+	_opp_head.rotation = Vector3.ZERO
+
+
+func _emote_show(text: String, color: Color) -> void:
+	_emote.text = text
+	_emote.modulate = color
+	_emote.visible = true
+	_emote.scale = Vector3.ONE * 0.4
+	var tween := create_tween()
+	tween.tween_property(_emote, "scale", Vector3.ONE * 1.15, 0.12)
+	tween.tween_property(_emote, "scale", Vector3.ONE, 0.08)
+	tween.tween_interval(1.2)
+	tween.tween_callback(func() -> void: _emote.visible = false)
+
+
+func _update_tilt_visual() -> void:
+	var calm: Color = opp["color"]
+	var amount := float(ai.tilt) / float(OpponentAI.MAX_TILT)
+	_opp_head_material.albedo_color = calm.lerp(Color(0.92, 0.25, 0.18), amount * 0.75)
+
+
+func _dealer_deal_motion(times: int) -> void:
 	if not _dealer_hand:
 		return
 	var base := _dealer_hand.position
 	var tween := create_tween()
-	for i in 3:
+	for i in times:
 		tween.tween_property(_dealer_hand, "position:z", base.z - 0.12, 0.08)
 		tween.tween_property(_dealer_hand, "position:z", base.z, 0.08)
 
 
-## Slides the pot toward the winner (seat 0 player, 1 opponent, -1 split stays put).
+## A chip flies from the bettor's pile into the pot.
+func _toss_chip(seat: int) -> void:
+	var from := PLAYER_PILE if seat == 0 else OPP_PILE
+	var chip := _mesh(_chip_cylinder(0.035), COLOR_BRASS, Vector3(from.x, 0.86, from.y))
+	add_child(chip)
+	var tween := create_tween().set_parallel(true)
+	tween.tween_property(chip, "position:x", _pot_x, 0.3)
+	tween.tween_property(chip, "position:z", _pot_z, 0.3)
+	var arc := create_tween()
+	arc.tween_property(chip, "position:y", 1.0, 0.15).set_ease(Tween.EASE_OUT)
+	arc.tween_property(chip, "position:y", 0.83, 0.15).set_ease(Tween.EASE_IN)
+	arc.tween_callback(_play.bind("chip"))
+	arc.tween_callback(chip.queue_free)
+
+
+## Slides the pot to the winner's pile (seat 0 player, 1 opponent, -1 split stays put).
 func _push_pot(winner: int) -> void:
 	if winner < 0:
 		await get_tree().create_timer(0.5).timeout
 		return
-	# To the winner's side of the felt, beside (not on) their cards.
-	_pot_x = 0.5
-	_pot_z = 0.2 if winner == 0 else -0.7
+	var target := PLAYER_PILE if winner == 0 else OPP_PILE
+	_pot_x = target.x
+	_pot_z = target.y
+	_play("chip")
 	var tween := create_tween().set_parallel(true)
 	tween.tween_property(_pot_mesh, "position:x", _pot_x, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_property(_pot_mesh, "position:z", _pot_z, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await tween.finished
+
+
+func _camera_punch() -> void:
+	var tween := create_tween()
+	tween.tween_property(_camera, "fov", BASE_FOV - 8.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _camera_reset() -> void:
+	var tween := create_tween()
+	tween.tween_property(_camera, "fov", BASE_FOV, 0.3)
+
+
+func _camera_shake() -> void:
+	var tween := create_tween()
+	for offset in [0.04, -0.035, 0.025, -0.015, 0.0]:
+		tween.tween_property(_camera, "h_offset", offset, 0.05)
+
+
+func _update_pot_visual() -> void:
+	var pot := betting.pot() if betting and phase != Phase.RESULT else 0
+	_set_pile(_pot_mesh, pot, Vector2(_pot_x, _pot_z))
+	_pot_mesh.visible = pot > 0
+	var shown := _shown_stacks()
+	_set_pile(_player_pile, shown[0], PLAYER_PILE)
+	_set_pile(_opp_pile, shown[1], OPP_PILE)
+
+
+func _set_pile(node: MeshInstance3D, chips: int, at: Vector2) -> void:
+	var cylinder := node.mesh as CylinderMesh
+	cylinder.height = clampf(0.004 * chips, 0.008, 0.22)
+	node.position = Vector3(at.x, 0.805 + cylinder.height * 0.5, at.y)
+
+
+func _shown_stacks() -> Array[int]:
+	if betting and phase != Phase.RESULT:
+		return [betting.stacks[0], betting.stacks[1]]
+	return [player_stack, opp_stack]
+
+
+func _chip_cylinder(radius: float) -> CylinderMesh:
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = radius
+	cylinder.bottom_radius = radius
+	cylinder.height = 0.02
+	return cylinder
+
+
+func _mesh(mesh: Mesh, color: Color, at: Vector3, glow: bool = false) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = _material(color, glow)
+	node.position = at
+	return node
+
+
+func _material(color: Color, glow: bool = false) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.8
+	if glow:
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = 1.5
+	return material
+
+
+func _sphere(radius: float) -> SphereMesh:
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	return sphere
 
 
 func _announce_last() -> void:
@@ -594,7 +1029,6 @@ func _build_ui() -> void:
 
 	var bar := ColorRect.new()
 	bar.color = COLOR_PANEL
-	bar.position = Vector2.ZERO
 	bar.size = Vector2(1280, 52)
 	root.add_child(bar)
 	var title := _label(root, Vector2(24, 12), 22, COLOR_BRASS)
@@ -603,12 +1037,21 @@ func _build_ui() -> void:
 	_status_label.size = Vector2(696, 24)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
-	# Bottom-left stack (speech, then hand info) that grows upward, clear of the monster's
-	# and the dealer's faces however many lines the dealer says.
+	# Top right: the habit notebook.
+	var notebook := PanelContainer.new()
+	notebook.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(0, 0, 0, 0), 10, 12))
+	notebook.position = Vector2(892, 62)
+	notebook.custom_minimum_size = Vector2(364, 0)
+	root.add_child(notebook)
+	_notebook_label = Label.new()
+	_notebook_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notebook_label.custom_minimum_size = Vector2(340, 0)
+	_notebook_label.add_theme_font_size_override("font_size", 15)
+	notebook.add_child(_notebook_label)
+
+	# Bottom-left stack (speech, hint, hand info) that grows upward, clear of the faces.
 	var left_stack := VBoxContainer.new()
 	left_stack.add_theme_constant_override("separation", 10)
-	left_stack.anchor_left = 0.0
-	left_stack.anchor_right = 0.0
 	left_stack.anchor_top = 1.0
 	left_stack.anchor_bottom = 1.0
 	left_stack.offset_left = 24
@@ -620,26 +1063,14 @@ func _build_ui() -> void:
 	speech_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(0, 0, 0, 0), 12, 14))
 	left_stack.add_child(speech_panel)
 	var speech_column := VBoxContainer.new()
-	speech_column.add_theme_constant_override("separation", 8)
+	speech_column.add_theme_constant_override("separation", 6)
 	speech_panel.add_child(speech_column)
-	_speech_label = Label.new()
-	_speech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_speech_label.custom_minimum_size = Vector2(392, 0)
-	_speech_label.add_theme_font_size_override("font_size", 19)
-	speech_column.add_child(_speech_label)
-	_tell_label = Label.new()
-	_tell_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tell_label.custom_minimum_size = Vector2(392, 0)
-	_tell_label.add_theme_font_size_override("font_size", 17)
-	_tell_label.add_theme_color_override("font_color", COLOR_GOLD)
-	speech_column.add_child(_tell_label)
-	_dealer_label = Label.new()
-	_dealer_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dealer_label.custom_minimum_size = Vector2(392, 0)
-	_dealer_label.add_theme_font_size_override("font_size", 17)
-	_dealer_label.add_theme_color_override("font_color", COLOR_DEALER)
-	speech_column.add_child(_dealer_label)
-
+	_speech_label = _wrapped(speech_column, 18, COLOR_TEXT)
+	_tell_label = _wrapped(speech_column, 17, COLOR_GOLD)
+	_tell_label.visible = false
+	_dealer_label = _wrapped(speech_column, 17, COLOR_DEALER)
+	_hint_label = _wrapped(speech_column, 16, COLOR_HINT)
+	_hint_label.visible = false
 	var info := PanelContainer.new()
 	info.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(0, 0, 0, 0), 10, 12))
 	left_stack.add_child(info)
@@ -647,32 +1078,33 @@ func _build_ui() -> void:
 	_hand_label.add_theme_font_size_override("font_size", 16)
 	info.add_child(_hand_label)
 
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 12)
-	buttons.position = Vector2(400, 640)
-	root.add_child(buttons)
-	_fold_button = _button(buttons, "폴드", Color("2b2420"), COLOR_TEXT, func() -> void: _on_player_action(BettingRound.Action.FOLD))
-	_call_button = _button(buttons, "체크", Color("2b4a3c"), COLOR_TEXT, func() -> void: _on_player_action(BettingRound.Action.CALL))
-	_raise_button = _button(buttons, "레이즈", COLOR_BRASS, Color("1b1714"), func() -> void: _on_player_action(BettingRound.Action.RAISE))
-	_all_in_button = _button(buttons, "올인", COLOR_RED, Color("1b1714"), func() -> void: _on_player_action(BettingRound.Action.ALL_IN))
+	# Bottom centre: betting row and exchange row share the spot.
+	_bet_row = _row(root)
+	_fold_button = _button(_bet_row, "폴드", Color("2b2420"), COLOR_TEXT, _on_player_action.bind(BettingRound.Action.FOLD))
+	_call_button = _button(_bet_row, "체크", Color("2b4a3c"), COLOR_TEXT, _on_player_action.bind(BettingRound.Action.CALL))
+	_raise_button = _button(_bet_row, "레이즈", COLOR_BRASS, Color("1b1714"), _on_player_action.bind(BettingRound.Action.RAISE))
+	_all_in_button = _button(_bet_row, "올인", COLOR_RED, Color("1b1714"), _on_player_action.bind(BettingRound.Action.ALL_IN))
+	_exchange_row = _row(root)
+	_swap1_button = _button(_exchange_row, "2번째 바꾸기", Color("2b4a3c"), COLOR_TEXT, _on_exchange.bind(1))
+	_swap2_button = _button(_exchange_row, "3번째 바꾸기", Color("2b4a3c"), COLOR_TEXT, _on_exchange.bind(2))
+	_keep_button = _button(_exchange_row, "그대로 가기", COLOR_BRASS, Color("1b1714"), _on_exchange.bind(-1))
 
-	var tip := _label(root, Vector2(900, 572), 14, COLOR_MUTED)
-	tip.size = Vector2(356, 60)
-	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tip.text = "금테 두른 첫 장은 서로 공개된다.\n상대의 버릇이 무엇을 뜻하는지 기억해 두자."
+	_rules_button = _button(root, "족보·규칙", Color("2b2420"), COLOR_TEXT, _on_rules_pressed)
+	_rules_button.position = Vector2(1136, 640)
+	_rules_button.custom_minimum_size = Vector2(120, 56)
 
 	_result_panel = PanelContainer.new()
-	_result_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_BRASS, 14, 22))
-	# Right side, so the opponent's revealed cards stay visible.
-	_result_panel.position = Vector2(892, 180)
+	_result_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_BRASS, 14, 20))
+	_result_panel.position = Vector2(892, 250)
 	_result_panel.custom_minimum_size = Vector2(364, 0)
 	_result_panel.visible = false
 	root.add_child(_result_panel)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 16)
+	column.add_theme_constant_override("separation", 14)
 	_result_panel.add_child(column)
 	_result_label = Label.new()
 	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_label.custom_minimum_size = Vector2(320, 0)
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_result_label)
 	var row := HBoxContainer.new()
@@ -682,34 +1114,97 @@ func _build_ui() -> void:
 	_next_button = _button(row, "다음 판", COLOR_BRASS, Color("1b1714"), _start_hand)
 	_leave_button = _button(row, "일어나기", Color("2b2420"), COLOR_TEXT, _leave)
 
+	_banner = Label.new()
+	_banner.add_theme_font_size_override("font_size", 64)
+	_banner.add_theme_constant_override("outline_size", 14)
+	_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.position = Vector2(340, 170)
+	_banner.size = Vector2(600, 90)
+	_banner.pivot_offset = _banner.size * 0.5
+	_banner.visible = false
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_banner)
+
+	# Tutorial / rules overlay.
+	_overlay = PanelContainer.new()
+	_overlay.add_theme_stylebox_override("panel", _box(Color(0.07, 0.06, 0.05, 0.97), COLOR_DEALER, 16, 26))
+	_overlay.position = Vector2(270, 70)
+	_overlay.custom_minimum_size = Vector2(740, 0)
+	_overlay.visible = false
+	root.add_child(_overlay)
+	var overlay_column := VBoxContainer.new()
+	overlay_column.add_theme_constant_override("separation", 16)
+	_overlay.add_child(overlay_column)
+	_overlay_title = Label.new()
+	_overlay_title.add_theme_font_size_override("font_size", 24)
+	_overlay_title.add_theme_color_override("font_color", COLOR_DEALER)
+	overlay_column.add_child(_overlay_title)
+	_overlay_body = Label.new()
+	_overlay_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overlay_body.custom_minimum_size = Vector2(688, 0)
+	_overlay_body.add_theme_font_size_override("font_size", 19)
+	overlay_column.add_child(_overlay_body)
+	var overlay_row := HBoxContainer.new()
+	overlay_row.alignment = BoxContainer.ALIGNMENT_END
+	overlay_row.add_theme_constant_override("separation", 12)
+	overlay_column.add_child(overlay_row)
+	_overlay_skip = _button(overlay_row, "설명 건너뛰기", Color("2b2420"), COLOR_TEXT, _finish_tutorial)
+	_overlay_next = _button(overlay_row, "다음", COLOR_BRASS, Color("1b1714"), _on_overlay_next)
+
+	_show_rows()
+
+
+func _row(parent: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.position = Vector2(460, 640)
+	parent.add_child(row)
+	return row
+
+
+func _show_rows() -> void:
+	if not _bet_row:
+		return
+	var my_turn := phase == Phase.BET and betting != null and not betting.finished and betting.actor == 0
+	_bet_row.visible = phase == Phase.BET or phase == Phase.DEALING
+	_exchange_row.visible = phase == Phase.EXCHANGE
+	_fold_button.disabled = not my_turn
+	_call_button.disabled = not my_turn
+	_raise_button.disabled = not (my_turn and betting.can_raise(0))
+	_all_in_button.disabled = not (my_turn and betting.stacks[0] > 0)
+	_swap1_button.disabled = phase != Phase.EXCHANGE
+	_swap2_button.disabled = phase != Phase.EXCHANGE
+	_keep_button.disabled = phase != Phase.EXCHANGE
+
 
 func _update_ui() -> void:
-	var pot := betting.pot() if betting else 0
-	var shown_player := player_stack
-	var shown_opp := opp_stack
-	if betting and not hand_over:
-		shown_player = betting.stacks[0]
-		shown_opp = betting.stacks[1]
-	_status_label.text = "내 영혼 칩 %d   ·   상대 칩 %d   ·   판돈 %d   ·   %s" % [shown_player, shown_opp, pot, Game.reputation_text()]
+	var pot := betting.pot() if betting and phase != Phase.RESULT else 0
+	var shown := _shown_stacks()
+	_status_label.text = "내 영혼 칩 %d   ·   상대 칩 %d   ·   판돈 %d   ·   %s" % [shown[0], shown[1], pot, Game.reputation_text()]
 	if player_cards.size() == 3:
 		var names := []
 		for card in player_cards:
 			names.append(Poker3.card_label(card))
 		_hand_label.text = "내 패: %s  →  %s\n상대가 보여 준 패: %s" % [" ".join(names), Poker3.hand_name(player_cards), Poker3.card_label(opp_cards[0])]
+	else:
+		_hand_label.text = "카드를 기다리는 중…"
 	_update_pot_visual()
 	if betting and not betting.finished:
 		var to_call := betting.to_call(0)
 		_call_button.text = "체크" if to_call == 0 else "콜 %d" % mini(to_call, betting.stacks[0])
 		_raise_button.text = "레이즈 +%d" % _player_raise_size()
 		_all_in_button.text = "올인 %d" % betting.stacks[0]
+	_show_rows()
 
 
-func _set_buttons_enabled(enabled: bool) -> void:
-	var can_act := enabled and betting != null and not betting.finished and betting.actor == 0
-	_fold_button.disabled = not can_act
-	_call_button.disabled = not can_act
-	_raise_button.disabled = not (can_act and betting.can_raise(0))
-	_all_in_button.disabled = not (can_act and betting.stacks[0] > 0)
+func _update_notebook() -> void:
+	var lines := Game.notebook.summary(opp["id"])
+	var header := "버릇 수첩 · %s" % opp["name"]
+	if lines.is_empty():
+		_notebook_label.text = header + "\n아직 확인한 버릇이 없다. 결판까지 가면 적힌다."
+	else:
+		_notebook_label.text = header + "\n" + "\n".join(lines)
 
 
 func _show_result(text: String, can_continue: bool) -> void:
@@ -719,6 +1214,20 @@ func _show_result(text: String, can_continue: bool) -> void:
 	_result_panel.visible = true
 
 
+func _show_banner(text: String, color: Color) -> void:
+	_banner.text = text
+	_banner.add_theme_color_override("font_color", color)
+	_banner.visible = true
+	_banner.modulate.a = 1.0
+	_banner.scale = Vector2.ONE * 0.5
+	var tween := create_tween()
+	tween.tween_property(_banner, "scale", Vector2.ONE * 1.12, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(_banner, "scale", Vector2.ONE, 0.1)
+	tween.tween_interval(1.1)
+	tween.tween_property(_banner, "modulate:a", 0.0, 0.4)
+	tween.tween_callback(func() -> void: _banner.visible = false)
+
+
 func _say(text: String) -> void:
 	_speech_label.text = "%s: “%s”" % [opp["name"], text]
 
@@ -726,6 +1235,16 @@ func _say(text: String) -> void:
 func _label(parent: Control, at: Vector2, font_size: int, color: Color) -> Label:
 	var label := Label.new()
 	label.position = at
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	parent.add_child(label)
+	return label
+
+
+func _wrapped(parent: Control, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(392, 0)
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	parent.add_child(label)
