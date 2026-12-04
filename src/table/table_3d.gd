@@ -9,7 +9,8 @@ extends Node3D
 ## GUIDED_HANDS hands it whispers advice. Habits (tells) seen in hands that reach a showdown
 ## are written into the player's notebook, so reading monsters becomes a visible skill.
 ## A monster that loses big gets tilted: it bluffs more and its face turns red.
-## Placeholder art: everything is built from primitive meshes.
+## Look: the 3D scene renders at 320x180 and is scaled up 4x for pixel art; cards and UI are crisp
+## pixel-art pieces on top (art from tools/make_table_art.py).
 
 enum Phase { TUTORIAL, DEALING, BET, SHOWDOWN, RESULT }
 
@@ -21,10 +22,11 @@ const WEAK_HAND_EQUITY := 0.45
 const OPPONENT_THINK_TIME := 0.9
 const GUIDED_HANDS := 2
 const TILT_POT := 8
-const POT_HOME := Vector2(0.0, -0.36)
-const PLAYER_PILE := Vector2(0.52, 0.4)
-const OPP_PILE := Vector2(0.62, -0.8)
-const BASE_FOV := 62.0
+const POT_HOME := Vector2(0.0, -0.02)
+const PLAYER_PILE := Vector2(-0.72, 0.22)
+const OPP_PILE := Vector2(0.98, -0.72)
+const BASE_FOV := 48.0
+const TABLE_ART := "res://assets/table/"
 
 const COLOR_TEXT := Color("ede6d8")
 const COLOR_MUTED := Color("a89f8e")
@@ -84,52 +86,72 @@ var _stack_at_hand_start := 0
 var _tutorial_page := 0
 var _rules_only := false
 
-# 3D
+# 3D (rendered at 320x180 and scaled up 4x for a pixel-art look)
+var _view: SubViewport
 var _camera: Camera3D
-var _opp_root: Node3D
-var _opp_head: Node3D
-var _opp_head_material: StandardMaterial3D
-var _opp_right_hand: Node3D
-var _emote: Label3D
-var _card_nodes: Array[Node3D] = []
-var _opp_card_nodes: Array[Node3D] = []
-var _board_nodes: Array[Node3D] = []
-var _button_disc: Node3D
+var _opp_sprite: Sprite3D
+var _dealer_root: Sprite3D
 var _pot_mesh: MeshInstance3D
 var _pot_x := POT_HOME.x
 var _pot_z := POT_HOME.y
 var _player_pile: MeshInstance3D
 var _opp_pile: MeshInstance3D
-var _dealer_root: Node3D
-var _dealer_hand: Node3D
-var _face_material: StandardMaterial3D
-var _back_material: StandardMaterial3D
 var _sfx_players := {}
+var _portraits := {}
+var _base_expression := "idle"
+var _expression_lock := 0.0
+var _blink_timer := 3.0
+
+# Cards are drawn as crisp UI pieces over the 3D scene.
+var _card_textures: Array[Texture2D] = []
+var _card_back: Texture2D
+var _board_rects: Array[TextureRect] = []
+var _player_card_rects: Array[TextureRect] = []
+var _opp_card_rects: Array[TextureRect] = []
 
 # UI
-var _status_label: Label
+var _ui: Control
+var _skin := {}
+var _opp_plate_label: Label
+var _mood_label: Label
 var _speech_label: Label
 var _tell_label: Label
+var _tell_panel: PanelContainer
 var _dealer_label: Label
 var _hint_label: Label
+var _hint_panel: PanelContainer
 var _hand_label: Label
+var _my_chips_label: Label
+var _pot_label: Label
+var _turn_label: Label
+var _button_tag: Label
+var _notebook_panel: PanelContainer
 var _notebook_label: Label
-var _bet_row: HBoxContainer
+var _notebook_button: Button
 var _fold_button: Button
 var _call_button: Button
 var _raise_button: Button
 var _all_in_button: Button
+var _raise_less: Button
+var _raise_more: Button
+var _raise_steps := 0
 var _result_panel: PanelContainer
+var _result_title: Label
 var _result_label: Label
+var _result_mine: HBoxContainer
+var _result_theirs: HBoxContainer
 var _next_button: Button
 var _leave_button: Button
 var _banner: Label
+var _emote: Label
 var _overlay: PanelContainer
 var _overlay_title: Label
 var _overlay_body: Label
 var _overlay_next: Button
 var _overlay_skip: Button
 var _rules_button: Button
+var _last_banner := ""
+var _last_banner_color := Color.WHITE
 
 
 func _ready() -> void:
@@ -164,6 +186,7 @@ func _start_hand() -> void:
 	player_raised_weak = false
 	tells_this_hand.clear()
 	_stack_at_hand_start = player_stack
+	_last_banner = ""
 	button = 1 - button
 	var deck := Cards.new_deck(rng)
 	player_hole = [deck[0], deck[1]]
@@ -218,6 +241,7 @@ func _on_player_action(action: int) -> void:
 	if (action == BettingRound.Action.RAISE or action == BettingRound.Action.ALL_IN) and player_equity < WEAK_HAND_EQUITY:
 		player_raised_weak = true
 	betting.apply(action, amount)
+	_raise_steps = 0
 	_hint("")
 	_after_action(0)
 	if betting.finished:
@@ -422,7 +446,7 @@ func _recompute_equity() -> void:
 
 
 func _player_raise_size() -> int:
-	return clampi(maxi(BIG_BLIND, floori(betting.pot() * 0.6)), 1, maxi(betting.max_raise(0), 1))
+	return _current_raise()
 
 
 func _show_tell() -> void:
@@ -490,8 +514,8 @@ func _guide_bet() -> void:
 
 
 func _hint(text: String) -> void:
-	_hint_label.text = "" if text == "" else "딜러 귀띔: " + text
-	_hint_label.visible = text != ""
+	_hint_label.text = "" if text == "" else "딜러 귀띔 · " + text
+	_hint_panel.visible = text != ""
 
 
 func _show_tutorial() -> void:
@@ -542,192 +566,131 @@ func _on_rules_pressed() -> void:
 	_overlay.visible = true
 
 
-# ---------------------------------------------------------------- 3D scene
+# ---------------------------------------------------------------- 3D scene (pixel-art render)
 
 func _build_world() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = -1
+	add_child(layer)
+	var container := SubViewportContainer.new()
+	container.stretch = true
+	container.stretch_shrink = 4
+	container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(container)
+	_view = SubViewport.new()
+	_view.size = Vector2i(320, 180)
+	_view.msaa_3d = Viewport.MSAA_DISABLED
+	container.add_child(_view)
+
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.05, 0.04, 0.035)
+	env.background_color = Color(0.06, 0.045, 0.07)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.42, 0.35)
-	env.ambient_light_energy = 0.5
+	env.ambient_light_color = Color(0.45, 0.36, 0.5)
+	env.ambient_light_energy = 0.55
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
-	add_child(world_env)
+	_view.add_child(world_env)
 
 	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0, 2.3, -0.35)
-	lamp.light_color = Color(1.0, 0.82, 0.6)
-	lamp.light_energy = 2.2
-	lamp.omni_range = 5.0
+	lamp.position = Vector3(0, 2.4, -0.4)
+	lamp.light_color = Color(1.0, 0.8, 0.55)
+	lamp.light_energy = 2.4
+	lamp.omni_range = 4.5
 	lamp.shadow_enabled = true
-	add_child(lamp)
-	add_child(_mesh(_sphere(0.06), Color(1.0, 0.85, 0.55), lamp.position, true))
+	_view.add_child(lamp)
+	var shade := CylinderMesh.new()
+	shade.top_radius = 0.08
+	shade.bottom_radius = 0.32
+	shade.height = 0.22
+	_view.add_child(_mesh(shade, Color(0.2, 0.32, 0.22), Vector3(0, 2.55, -0.4)))
+	_view.add_child(_mesh(_sphere(0.08), Color(1.0, 0.88, 0.6), Vector3(0, 2.42, -0.4), true))
+	var torch_glow := OmniLight3D.new()
+	torch_glow.position = Vector3(-2.6, 2.0, -2.6)
+	torch_glow.light_color = Color(1.0, 0.55, 0.3)
+	torch_glow.light_energy = 1.4
+	torch_glow.omni_range = 3.0
+	_view.add_child(torch_glow)
+	var torch_glow2 := torch_glow.duplicate() as OmniLight3D
+	torch_glow2.position = Vector3(2.6, 2.0, -2.6)
+	_view.add_child(torch_glow2)
 
 	_camera = Camera3D.new()
-	_camera.position = Vector3(0, 1.5, 1.4)
+	_camera.position = Vector3(0, 1.62, 1.6)
 	_camera.fov = BASE_FOV
-	add_child(_camera)
-	_camera.look_at(Vector3(0, 1.0, -0.6))
+	_view.add_child(_camera)
+	_camera.look_at(Vector3(0, 1.0, -0.75))
 	_camera.current = true
 
-	var floor_mesh := PlaneMesh.new()
-	floor_mesh.size = Vector2(10, 10)
-	add_child(_mesh(floor_mesh, Color(0.16, 0.12, 0.1), Vector3.ZERO))
+	# Room: brick back wall and stone floor, with the same textures as the 2D floor.
+	var wall := PlaneMesh.new()
+	wall.size = Vector2(9, 4.5)
+	var wall_node := _textured(wall, "wall", Vector3(4.5, 4.5, 1), Vector3(0, 2.0, -3.0))
+	wall_node.rotation.x = PI * 0.5
+	_view.add_child(wall_node)
+	var ground := PlaneMesh.new()
+	ground.size = Vector2(10, 8)
+	_view.add_child(_textured(ground, "stone", Vector3(6, 5, 1), Vector3(0, 0, -0.5)))
+	var rug := PlaneMesh.new()
+	rug.size = Vector2(3.6, 2.4)
+	_view.add_child(_textured(rug, "rug", Vector3(1, 1, 1), Vector3(0, 0.01, -0.35)))
 
+	# Oval card table: wooden rim, green felt, one thick leg.
 	var rim := CylinderMesh.new()
-	rim.top_radius = 1.08
-	rim.bottom_radius = 1.08
-	rim.height = 0.06
-	add_child(_mesh(rim, Color(0.38, 0.24, 0.14), Vector3(0, 0.76, -0.25)))
+	rim.top_radius = 1.32
+	rim.bottom_radius = 1.26
+	rim.height = 0.1
+	var rim_node := _textured(rim, "wood", Vector3(6, 1, 1), Vector3(0, 0.78, -0.35))
+	rim_node.scale = Vector3(1, 1, 0.68)
+	_view.add_child(rim_node)
 	var felt := CylinderMesh.new()
-	felt.top_radius = 1.0
-	felt.bottom_radius = 1.0
+	felt.top_radius = 1.2
+	felt.bottom_radius = 1.2
 	felt.height = 0.03
-	add_child(_mesh(felt, Color(0.12, 0.27, 0.19), Vector3(0, 0.79, -0.25)))
+	var felt_node := _textured(felt, "felt", Vector3(5, 5, 1), Vector3(0, 0.82, -0.35))
+	felt_node.scale = Vector3(1, 1, 0.68)
+	_view.add_child(felt_node)
 	var leg := CylinderMesh.new()
-	leg.top_radius = 0.12
-	leg.bottom_radius = 0.3
+	leg.top_radius = 0.16
+	leg.bottom_radius = 0.34
 	leg.height = 0.76
-	add_child(_mesh(leg, Color(0.25, 0.16, 0.1), Vector3(0, 0.38, -0.25)))
+	_view.add_child(_textured(leg, "wood", Vector3(2, 1, 1), Vector3(0, 0.38, -0.35)))
 
-	_pot_mesh = _mesh(_chip_cylinder(0.08), COLOR_RED, Vector3(POT_HOME.x, 0.815, POT_HOME.y))
-	add_child(_pot_mesh)
-	_player_pile = _mesh(_chip_cylinder(0.07), COLOR_BRASS, Vector3(PLAYER_PILE.x, 0.815, PLAYER_PILE.y))
-	add_child(_player_pile)
-	_opp_pile = _mesh(_chip_cylinder(0.07), COLOR_BRASS.darkened(0.2), Vector3(OPP_PILE.x, 0.815, OPP_PILE.y))
-	add_child(_opp_pile)
-
-	# Dealer button: a white disc marked D that sits in front of the small blind.
-	_button_disc = Node3D.new()
-	var disc := CylinderMesh.new()
-	disc.top_radius = 0.045
-	disc.bottom_radius = 0.045
-	disc.height = 0.012
-	_button_disc.add_child(_mesh(disc, Color(0.95, 0.94, 0.9), Vector3.ZERO))
-	var d_label := Label3D.new()
-	d_label.text = "D"
-	d_label.font = UI_FONT
-	d_label.font_size = 64
-	d_label.pixel_size = 0.0011
-	d_label.modulate = Color(0.1, 0.1, 0.1)
-	d_label.outline_size = 0
-	d_label.rotation.x = -PI * 0.5
-	d_label.position = Vector3(0, 0.008, 0)
-	_button_disc.add_child(d_label)
-	_button_disc.position = Vector3(-0.36, 0.812, 0.42)
-	add_child(_button_disc)
-
-	_face_material = _material(Color(0.95, 0.92, 0.85))
-	_back_material = _material(Color(0.45, 0.13, 0.1))
+	_pot_mesh = _mesh(_chip_cylinder(0.1), COLOR_RED, Vector3(POT_HOME.x, 0.85, POT_HOME.y))
+	_view.add_child(_pot_mesh)
+	_player_pile = _mesh(_chip_cylinder(0.09), COLOR_BRASS, Vector3(PLAYER_PILE.x, 0.85, PLAYER_PILE.y))
+	_view.add_child(_player_pile)
+	_opp_pile = _mesh(_chip_cylinder(0.09), Color(0.36, 0.5, 0.8), Vector3(OPP_PILE.x, 0.85, OPP_PILE.y))
+	_view.add_child(_opp_pile)
 
 
 func _build_opponent() -> void:
-	var color: Color = opp["color"]
-	_opp_root = Node3D.new()
-	_opp_root.position = Vector3(0, 0, -1.5)
-	add_child(_opp_root)
-
-	var body := CapsuleMesh.new()
-	body.radius = 0.34
-	body.height = 1.1
-	_opp_root.add_child(_mesh(body, color.darkened(0.2), Vector3(0, 1.0, 0)))
-
-	_opp_head = Node3D.new()
-	_opp_head.position = Vector3(0, 1.55, 0)
-	_opp_root.add_child(_opp_head)
-	var head_mesh := _mesh(_sphere(0.25), color, Vector3(0, 0.17, 0))
-	_opp_head_material = head_mesh.material_override as StandardMaterial3D
-	_opp_head.add_child(head_mesh)
-	_opp_head.add_child(_mesh(_sphere(0.045), COLOR_GOLD, Vector3(-0.09, 0.2, 0.22), true))
-	_opp_head.add_child(_mesh(_sphere(0.045), COLOR_GOLD, Vector3(0.09, 0.2, 0.22), true))
-
-	if opp["personality"] == OpponentAI.Personality.CALCULATOR:
-		for side in [-1, 1]:
-			var ear := CylinderMesh.new()
-			ear.top_radius = 0.0
-			ear.bottom_radius = 0.06
-			ear.height = 0.24
-			var ear_node := _mesh(ear, color, Vector3(0.27 * side, 0.22, 0))
-			ear_node.rotation.z = -1.2 * side
-			_opp_head.add_child(ear_node)
-		# Monocle: the calculator counts everything.
-		var monocle := TorusMesh.new()
-		monocle.inner_radius = 0.05
-		monocle.outer_radius = 0.065
-		var monocle_node := _mesh(monocle, COLOR_BRASS, Vector3(0.09, 0.2, 0.24))
-		monocle_node.rotation.x = PI * 0.5
-		_opp_head.add_child(monocle_node)
-	else:
-		for side in [-1, 1]:
-			var ear_node := _mesh(_sphere(0.11), color.lightened(0.15), Vector3(0.2 * side, 0.4, 0))
-			ear_node.scale = Vector3(1, 1, 0.35)
-			_opp_head.add_child(ear_node)
-		_opp_head.add_child(_mesh(_sphere(0.08), color.lightened(0.2), Vector3(0, 0.1, 0.24)))
-
-	for side in [-1, 1]:
-		var hand := Node3D.new()
-		hand.position = Vector3(0.32 * side, 0.86, 0.45)
-		hand.add_child(_mesh(_sphere(0.075), color.lightened(0.1), Vector3.ZERO))
-		_opp_root.add_child(hand)
-		if side == 1:
-			_opp_right_hand = hand
-
-	_emote = Label3D.new()
-	_emote.font = UI_FONT
-	_emote.font_size = 72
-	_emote.pixel_size = 0.0035
-	_emote.outline_size = 18
-	_emote.outline_modulate = Color(0, 0, 0, 0.85)
-	_emote.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_emote.no_depth_test = true
-	_emote.position = Vector3(0.32, 1.85, 0.15)
-	_emote.visible = false
-	_opp_root.add_child(_emote)
+	var prefix: String = "goblin" if opp["personality"] == OpponentAI.Personality.CALCULATOR else "rat"
+	for expr in ["idle", "blink", "look", "smug", "angry", "worried", "tap"]:
+		_portraits[expr] = load(TABLE_ART + "%s_%s.png" % [prefix, expr])
+	_opp_sprite = Sprite3D.new()
+	_opp_sprite.texture = _portraits["idle"]
+	_opp_sprite.pixel_size = 0.0175
+	_opp_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_opp_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	_opp_sprite.shaded = false
+	_opp_sprite.modulate = Color(1.0, 0.94, 0.88)
+	_opp_sprite.position = Vector3(0, 1.36, -1.3)
+	_view.add_child(_opp_sprite)
 
 
 func _build_dealer() -> void:
-	# A skeleton croupier in a black vest and green visor, at the table's far left, facing the felt.
-	_dealer_root = Node3D.new()
-	_dealer_root.position = Vector3(-1.35, 0, -0.65)
-	_dealer_root.rotation.y = -2.1
-	add_child(_dealer_root)
-	var bone := Color(0.9, 0.87, 0.78)
-	var body := CapsuleMesh.new()
-	body.radius = 0.27
-	body.height = 1.0
-	_dealer_root.add_child(_mesh(body, Color(0.09, 0.08, 0.08), Vector3(0, 0.98, 0)))
-	var shirt := BoxMesh.new()
-	shirt.size = Vector3(0.2, 0.34, 0.05)
-	_dealer_root.add_child(_mesh(shirt, Color(0.93, 0.92, 0.88), Vector3(0, 1.22, -0.24)))
-	var bow := BoxMesh.new()
-	bow.size = Vector3(0.14, 0.05, 0.04)
-	_dealer_root.add_child(_mesh(bow, COLOR_RED, Vector3(0, 1.38, -0.27)))
-	var head := Node3D.new()
-	head.position = Vector3(0, 1.62, 0)
-	_dealer_root.add_child(head)
-	head.add_child(_mesh(_sphere(0.21), bone, Vector3.ZERO))
-	head.add_child(_mesh(_sphere(0.05), Color(0.05, 0.04, 0.04), Vector3(-0.075, 0.02, -0.18)))
-	head.add_child(_mesh(_sphere(0.05), Color(0.05, 0.04, 0.04), Vector3(0.075, 0.02, -0.18)))
-	var visor := CylinderMesh.new()
-	visor.top_radius = 0.2
-	visor.bottom_radius = 0.2
-	visor.height = 0.02
-	var visor_node := _mesh(visor, Color(0.12, 0.55, 0.32), Vector3(0, 0.12, -0.14))
-	visor_node.rotation.x = -0.35
-	visor_node.scale = Vector3(1.0, 1.0, 0.7)
-	head.add_child(visor_node)
-	var band := TorusMesh.new()
-	band.inner_radius = 0.19
-	band.outer_radius = 0.215
-	head.add_child(_mesh(band, Color(0.12, 0.55, 0.32), Vector3(0, 0.1, 0)))
-	for side in [-1, 1]:
-		var hand := Node3D.new()
-		hand.position = Vector3(0.22 * side, 0.86, -0.42)
-		hand.add_child(_mesh(_sphere(0.06), bone, Vector3.ZERO))
-		_dealer_root.add_child(hand)
-		if side == 1:
-			_dealer_hand = hand
+	_dealer_root = Sprite3D.new()
+	_dealer_root.texture = load(TABLE_ART + "dealer_idle.png")
+	_dealer_root.pixel_size = 0.0165
+	_dealer_root.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_dealer_root.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	_dealer_root.shaded = false
+	_dealer_root.modulate = Color(0.95, 0.9, 0.86)
+	_dealer_root.position = Vector3(-1.62, 1.34, -1.2)
+	_view.add_child(_dealer_root)
 
 
 func _build_sfx() -> void:
@@ -745,30 +708,89 @@ func _play(key: String) -> void:
 		player.play()
 
 
+func _process(delta: float) -> void:
+	if not _opp_sprite:
+		return
+	if _expression_lock > 0.0:
+		_expression_lock -= delta
+		if _expression_lock <= 0.0:
+			_opp_sprite.texture = _portraits[_base_expression]
+		return
+	_blink_timer -= delta
+	if _blink_timer <= 0.0:
+		_opp_sprite.texture = _portraits["blink"]
+		_expression_lock = 0.13
+		_blink_timer = randf_range(2.2, 4.0)
+
+
+## Shows a facial expression for `seconds`, then returns to the base face.
+func _express(expr: String, seconds: float) -> void:
+	_opp_sprite.texture = _portraits[expr]
+	_expression_lock = seconds
+
+
+func _screen_of(world: Vector3) -> Vector2:
+	return _camera.unproject_position(world) * 4.0
+
+
+# ---------------------------------------------------------------- cards (UI layer)
+
+func _board_spot(index: int) -> Vector2:
+	return Vector2(404 + index * 96, 318)
+
+
+func _hole_spot(mine: bool, index: int) -> Vector2:
+	return Vector2(28 + index * 110, 548) if mine else Vector2(574 + index * 70, 232)
+
+
+func _make_card_rect(size: Vector2) -> TextureRect:
+	var rect := TextureRect.new()
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.custom_minimum_size = size
+	rect.size = size
+	rect.pivot_offset = size * 0.5
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rect
+
+
+func _dealer_hand_screen() -> Vector2:
+	return _screen_of(_dealer_root.position + Vector3(0.35, -0.25, 0.1))
+
+
+## Flies a card from the dealer's hand to `target`; returns the card rect.
+func _fly_card(texture: Texture2D, target: Vector2, size: Vector2, delay: float) -> TextureRect:
+	var rect := _make_card_rect(size)
+	rect.texture = texture
+	rect.position = _dealer_hand_screen() - size * 0.5
+	rect.scale = Vector2.ONE * 0.35
+	rect.modulate.a = 0.0
+	_cards_layer().add_child(rect)
+	var tween := create_tween()
+	tween.tween_interval(delay)
+	tween.tween_callback(func() -> void:
+		rect.modulate.a = 1.0
+		_play("deal"))
+	tween.set_parallel(true)
+	tween.tween_property(rect, "position", target, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(rect, "scale", Vector2.ONE, 0.28)
+	return rect
+
+
+func _cards_layer() -> Control:
+	return _ui.get_node("Cards")
+
+
 func _deal_hole_cards() -> void:
-	for node in _card_nodes + _opp_card_nodes + _board_nodes:
-		node.queue_free()
-	_card_nodes.clear()
-	_opp_card_nodes.clear()
-	_board_nodes.clear()
+	for rect in _player_card_rects + _opp_card_rects + _board_rects:
+		rect.queue_free()
+	_player_card_rects.clear()
+	_opp_card_rects.clear()
+	_board_rects.clear()
 	_dealer_deal_motion(2)
 	for i in 2:
-		var mine := _make_card(player_hole[i], true, false)
-		_card_nodes.append(mine)
-		_slide_in(mine, _hole_spot(true, i), i * 0.2)
-		var theirs := _make_card(opp_hole[i], false, false)
-		_opp_card_nodes.append(theirs)
-		_slide_in(theirs, _hole_spot(false, i), 0.1 + i * 0.2)
-	for i in 4:
-		get_tree().create_timer(i * 0.1).timeout.connect(_play.bind("deal"))
-
-
-func _hole_spot(mine: bool, index: int) -> Vector3:
-	return Vector3(-0.1 + index * 0.2, 0.812, 0.42 if mine else -0.62)
-
-
-func _board_spot(index: int) -> Vector3:
-	return Vector3(-0.3 + index * 0.2, 0.812, -0.08)
+		_player_card_rects.append(_fly_card(_card_textures[player_hole[i]], _hole_spot(true, i), Vector2(101, 138), i * 0.22))
+		_opp_card_rects.append(_fly_card(_card_back, _hole_spot(false, i), Vector2(62, 84), 0.11 + i * 0.22))
 
 
 ## The dealer slides board cards out face down and turns them over one by one.
@@ -777,150 +799,128 @@ func _deal_board(target_size: int) -> void:
 		var index := board.size()
 		var card := full_board[index]
 		board.append(card)
-		var node := _make_card(card, false, false)
-		_board_nodes.append(node)
 		_dealer_deal_motion(1)
-		_play("deal")
-		_slide_in(node, _board_spot(index), 0.0)
-		await get_tree().create_timer(0.28).timeout
-		await _flip_up(node)
-		await get_tree().create_timer(0.12 if target_size == 3 else 0.35).timeout
+		var rect := _fly_card(_card_back, _board_spot(index), Vector2(88, 120), 0.0)
+		_board_rects.append(rect)
+		await get_tree().create_timer(0.34).timeout
+		await _flip_rect(rect, _card_textures[card])
+		await get_tree().create_timer(0.1 if target_size == 3 else 0.35).timeout
 
 
-func _flip_up(node: Node3D) -> void:
+func _flip_rect(rect: TextureRect, texture: Texture2D) -> void:
 	var tween := create_tween()
-	tween.tween_property(node, "scale:x", 0.0, 0.12)
+	tween.tween_property(rect, "scale:x", 0.0, 0.1)
 	await tween.finished
-	(node.get_node("Body") as MeshInstance3D).material_override = _face_material
-	(node.get_node("Face") as Label3D).visible = true
+	rect.texture = texture
 	_play("flip")
 	var back := create_tween()
-	back.tween_property(node, "scale:x", 1.0, 0.12)
+	back.tween_property(rect, "scale:x", 1.0, 0.1)
 	await back.finished
 
 
-func _move_button_disc() -> void:
-	var target := Vector3(-0.36, 0.812, 0.42 if button == 0 else -0.62)
-	var tween := create_tween()
-	tween.tween_property(_button_disc, "position", target, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-
-
-func _make_card(card: int, face_up: bool, shown_to_both: bool) -> Node3D:
-	var root := Node3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.16, 0.006, 0.23)
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = box
-	mesh.material_override = _face_material if face_up else _back_material
-	mesh.name = "Body"
-	root.add_child(mesh)
-	if shown_to_both:
-		var frame := BoxMesh.new()
-		frame.size = Vector3(0.18, 0.004, 0.25)
-		root.add_child(_mesh(frame, COLOR_BRASS, Vector3(0, -0.002, 0)))
-	var label := Label3D.new()
-	label.name = "Face"
-	label.text = Cards.label(card)
-	label.font = UI_FONT
-	# "♥10" is one character longer than the rest; shrink it to stay on the card.
-	label.font_size = 64 if label.text.length() > 2 else 80
-	label.pixel_size = 0.0012
-	label.outline_size = 0
-	label.modulate = Color(0.75, 0.1, 0.08) if Cards.is_red(card) else Color(0.08, 0.07, 0.06)
-	label.rotation.x = -PI * 0.5
-	label.position = Vector3(0, 0.0045, 0)
-	label.visible = face_up
-	root.add_child(label)
-	add_child(root)
-	root.position = _dealer_hand.global_position if _dealer_hand else Vector3(0, 0.82, POT_HOME.y)
-	return root
-
-
-func _slide_in(node: Node3D, target: Vector3, delay: float) -> void:
-	var tween := create_tween()
-	tween.tween_interval(delay)
-	tween.tween_property(node, "position", target, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-
-
 func _reveal_opponent_cards() -> void:
-	for node in _opp_card_nodes:
-		await _flip_up(node)
-		await get_tree().create_timer(0.4).timeout
+	for i in _opp_card_rects.size():
+		await _flip_rect(_opp_card_rects[i], _card_textures[opp_hole[i]])
+		await get_tree().create_timer(0.35).timeout
 
+
+func _move_button_disc() -> void:
+	_button_tag.text = "딜러 버튼: 나" if button == 0 else "딜러 버튼: %s" % opp["name"]
+
+
+# ---------------------------------------------------------------- monster and dealer acting
 
 func _play_tell(tell: String) -> void:
-	if tell == "tap" and _opp_right_hand:
-		var base := _opp_right_hand.position
+	if tell == "tap":
 		var tween := create_tween()
 		for i in 5:
-			tween.tween_property(_opp_right_hand, "position:y", base.y + 0.06, 0.09)
+			tween.tween_callback(func() -> void: _express("tap", 0.12))
 			tween.tween_callback(_play.bind("knock"))
-			tween.tween_property(_opp_right_hand, "position:y", base.y, 0.09)
-	elif tell == "look_away" and _opp_head:
-		var tween := create_tween()
-		tween.tween_property(_opp_head, "rotation:y", 0.75, 0.25)
-		tween.tween_interval(1.1)
-		tween.tween_property(_opp_head, "rotation:y", 0.0, 0.35)
+			tween.tween_interval(0.2)
+	elif tell == "look_away":
+		_express("look", 1.6)
+	_flash(_tell_panel)
 
 
 func _react(action: int) -> void:
-	var tween := create_tween()
 	if action == BettingRound.Action.RAISE or action == BettingRound.Action.ALL_IN:
-		tween.tween_property(_opp_root, "position:z", -1.36, 0.15)
-		tween.tween_property(_opp_root, "position:z", -1.5, 0.3)
+		_express("smug", 1.4)
+		_bump(_opp_sprite, 0.06)
 	elif action == BettingRound.Action.FOLD:
-		tween.tween_property(_opp_head, "rotation:x", 0.45, 0.3)
+		_express("worried", 1.8)
 	else:
-		tween.tween_property(_opp_head, "rotation:x", 0.2, 0.12)
-		tween.tween_property(_opp_head, "rotation:x", 0.0, 0.18)
+		_bump(_opp_sprite, 0.025)
+
+
+func _bump(node: Node3D, amount: float) -> void:
+	var base := node.position
+	var tween := create_tween()
+	tween.tween_property(node, "position:y", base.y + amount, 0.1)
+	tween.tween_property(node, "position:y", base.y, 0.16)
 
 
 func _reset_pose() -> void:
-	_opp_root.position = Vector3(0, 0, -1.5)
-	_opp_head.rotation = Vector3.ZERO
+	_base_expression = "angry" if ai.tilt > 0 else "idle"
+	_opp_sprite.texture = _portraits[_base_expression]
+	_expression_lock = 0.0
 
 
 func _emote_show(text: String, color: Color) -> void:
 	_emote.text = text
-	_emote.modulate = color
+	_emote.add_theme_color_override("font_color", color)
+	_emote.reset_size()
+	var head := _screen_of(_opp_sprite.position + Vector3(0.5, 0.38, 0))
+	_emote.position = head - Vector2(0, _emote.size.y)
 	_emote.visible = true
-	_emote.scale = Vector3.ONE * 0.4
+	_emote.pivot_offset = _emote.size * 0.5
+	_emote.scale = Vector2.ONE * 0.4
 	var tween := create_tween()
-	tween.tween_property(_emote, "scale", Vector3.ONE * 1.15, 0.12)
-	tween.tween_property(_emote, "scale", Vector3.ONE, 0.08)
+	tween.tween_property(_emote, "scale", Vector2.ONE * 1.15, 0.12)
+	tween.tween_property(_emote, "scale", Vector2.ONE, 0.08)
 	tween.tween_interval(1.2)
 	tween.tween_callback(func() -> void: _emote.visible = false)
+	if text in ["으윽", "쳇"]:
+		_express("worried", 1.4)
+	elif text in ["크크", "후후"]:
+		_express("smug", 1.4)
+	elif text == "열받음!":
+		_express("angry", 1.6)
 
 
 func _update_tilt_visual() -> void:
-	var calm: Color = opp["color"]
+	_base_expression = "angry" if ai.tilt > 0 else "idle"
 	var amount := float(ai.tilt) / float(OpponentAI.MAX_TILT)
-	_opp_head_material.albedo_color = calm.lerp(Color(0.92, 0.25, 0.18), amount * 0.75)
+	_opp_sprite.modulate = Color(1.0, 0.94, 0.88).lerp(Color(1.0, 0.62, 0.55), amount * 0.8)
+	var mood := "평온" if ai.tilt == 0 else ("짜증" if ai.tilt == 1 else "폭발 직전")
+	_mood_label.text = "기분: %s %s" % [mood, "▲".repeat(ai.tilt)]
+	_mood_label.add_theme_color_override("font_color", COLOR_MUTED if ai.tilt == 0 else COLOR_RED)
 
 
 func _dealer_deal_motion(times: int) -> void:
-	if not _dealer_hand:
-		return
-	var base := _dealer_hand.position
+	var idle := load(TABLE_ART + "dealer_idle.png") as Texture2D
+	var deal := load(TABLE_ART + "dealer_deal.png") as Texture2D
 	var tween := create_tween()
 	for i in times:
-		tween.tween_property(_dealer_hand, "position:z", base.z - 0.12, 0.08)
-		tween.tween_property(_dealer_hand, "position:z", base.z, 0.08)
+		tween.tween_callback(func() -> void: _dealer_root.texture = deal)
+		tween.tween_interval(0.14)
+		tween.tween_callback(func() -> void: _dealer_root.texture = idle)
+		tween.tween_interval(0.08)
 
 
 ## A chip flies from the bettor's pile into the pot.
 func _toss_chip(seat: int) -> void:
 	var from := PLAYER_PILE if seat == 0 else OPP_PILE
-	var chip := _mesh(_chip_cylinder(0.035), COLOR_BRASS, Vector3(from.x, 0.86, from.y))
-	add_child(chip)
+	var chip := _mesh(_chip_cylinder(0.05), COLOR_BRASS if seat == 0 else Color(0.36, 0.5, 0.8), Vector3(from.x, 0.9, from.y))
+	_view.add_child(chip)
 	var tween := create_tween().set_parallel(true)
 	tween.tween_property(chip, "position:x", _pot_x, 0.3)
 	tween.tween_property(chip, "position:z", _pot_z, 0.3)
 	var arc := create_tween()
-	arc.tween_property(chip, "position:y", 1.0, 0.15).set_ease(Tween.EASE_OUT)
-	arc.tween_property(chip, "position:y", 0.83, 0.15).set_ease(Tween.EASE_IN)
+	arc.tween_property(chip, "position:y", 1.15, 0.15).set_ease(Tween.EASE_OUT)
+	arc.tween_property(chip, "position:y", 0.88, 0.15).set_ease(Tween.EASE_IN)
 	arc.tween_callback(_play.bind("chip"))
 	arc.tween_callback(chip.queue_free)
+	_bump_label(_pot_label)
 
 
 ## Slides the pot to the winner's pile (seat 0 player, 1 opponent, -1 split stays put).
@@ -940,7 +940,7 @@ func _push_pot(winner: int) -> void:
 
 func _camera_punch() -> void:
 	var tween := create_tween()
-	tween.tween_property(_camera, "fov", BASE_FOV - 8.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(_camera, "fov", BASE_FOV - 7.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func _camera_reset() -> void:
@@ -950,7 +950,7 @@ func _camera_reset() -> void:
 
 func _camera_shake() -> void:
 	var tween := create_tween()
-	for offset in [0.04, -0.035, 0.025, -0.015, 0.0]:
+	for offset in [0.05, -0.04, 0.03, -0.015, 0.0]:
 		tween.tween_property(_camera, "h_offset", offset, 0.05)
 
 
@@ -965,8 +965,8 @@ func _update_pot_visual() -> void:
 
 func _set_pile(node: MeshInstance3D, chips: int, at: Vector2) -> void:
 	var cylinder := node.mesh as CylinderMesh
-	cylinder.height = clampf(0.004 * chips, 0.008, 0.22)
-	node.position = Vector3(at.x, 0.805 + cylinder.height * 0.5, at.y)
+	cylinder.height = clampf(0.006 * chips, 0.01, 0.3)
+	node.position = Vector3(at.x, 0.835 + cylinder.height * 0.5, at.y)
 
 
 func _shown_stacks() -> Array[int]:
@@ -980,32 +980,44 @@ func _chip_cylinder(radius: float) -> CylinderMesh:
 	cylinder.top_radius = radius
 	cylinder.bottom_radius = radius
 	cylinder.height = 0.02
+	cylinder.radial_segments = 10
 	return cylinder
 
 
 func _mesh(mesh: Mesh, color: Color, at: Vector3, glow: bool = false) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
-	node.material_override = _material(color, glow)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.85
+	if glow:
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = 1.6
+	node.material_override = material
 	node.position = at
 	return node
 
 
-func _material(color: Color, glow: bool = false) -> StandardMaterial3D:
+func _textured(mesh: Mesh, texture_name: String, uv_scale: Vector3, at: Vector3) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
 	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.8
-	if glow:
-		material.emission_enabled = true
-		material.emission = color
-		material.emission_energy_multiplier = 1.5
-	return material
+	material.albedo_texture = load(TABLE_ART + texture_name + ".png")
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	material.uv1_scale = uv_scale
+	material.roughness = 0.9
+	node.material_override = material
+	node.position = at
+	return node
 
 
 func _sphere(radius: float) -> SphereMesh:
 	var sphere := SphereMesh.new()
 	sphere.radius = radius
 	sphere.height = radius * 2.0
+	sphere.radial_segments = 12
+	sphere.rings = 6
 	return sphere
 
 
@@ -1031,181 +1043,290 @@ func _announce_last() -> void:
 func _deal_say(text: String) -> void:
 	if _dealer_label:
 		_dealer_label.text = "딜러: " + text
+		_flash(_dealer_label)
 
 
 # ---------------------------------------------------------------- UI
 
 func _build_ui() -> void:
+	for card in 52:
+		_card_textures.append(load(TABLE_ART + "cards/card_%02d.png" % card))
+	_card_back = load(TABLE_ART + "cards/card_back.png")
+	for key in ["panel", "panel_dark", "bubble"]:
+		_skin[key] = _stylebox(key, 14)
+
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui = Control.new()
+	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var theme := Theme.new()
 	theme.default_font = UI_FONT
 	theme.default_font_size = 18
-	root.theme = theme
-	layer.add_child(root)
+	_ui.theme = theme
+	layer.add_child(_ui)
 
-	var bar := ColorRect.new()
-	bar.color = COLOR_PANEL
-	bar.size = Vector2(1280, 52)
-	root.add_child(bar)
-	var title := _label(root, Vector2(24, 12), 22, COLOR_BRASS)
-	title.text = "마왕성 %d층 · 텍사스 홀덤 · %s (%s)" % [Game.floor_number, opp["name"], ai.profile()["label"]]
-	_status_label = _label(root, Vector2(560, 15), 17, COLOR_TEXT)
-	_status_label.size = Vector2(696, 24)
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# Top left: where we are. Top right: rules and notebook.
+	var tag := _panel(_ui, "panel_dark", Vector2(16, 12))
+	var tag_label := _label(tag, 17, COLOR_BRASS)
+	tag_label.text = "마왕성 %d층 · 텍사스 홀덤 · 블라인드 %d/%d" % [Game.floor_number, SMALL_BLIND, BIG_BLIND]
+	_rules_button = _button(_ui, "족보·규칙", "dark", _on_rules_pressed, Vector2(130, 48))
+	_rules_button.position = Vector2(1000, 12)
+	_notebook_button = _button(_ui, "버릇 수첩", "dark", _toggle_notebook, Vector2(130, 48))
+	_notebook_button.position = Vector2(1138, 12)
 
-	# Top right: the habit notebook.
-	var notebook := PanelContainer.new()
-	notebook.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(0, 0, 0, 0), 10, 12))
-	notebook.position = Vector2(892, 62)
-	notebook.custom_minimum_size = Vector2(364, 0)
-	root.add_child(notebook)
-	_notebook_label = Label.new()
-	_notebook_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_notebook_label.custom_minimum_size = Vector2(340, 0)
-	_notebook_label.add_theme_font_size_override("font_size", 15)
-	notebook.add_child(_notebook_label)
+	# Opponent: name plate, speech bubble and the habit on show, to the right of the monster.
+	var plate := _panel(_ui, "panel", Vector2(812, 78))
+	plate.custom_minimum_size = Vector2(300, 0)
+	var plate_box := _vbox(plate, 2)
+	var name_label := _label(plate_box, 21, COLOR_GOLD)
+	name_label.text = "%s · %s" % [opp["name"], ai.profile()["label"]]
+	_opp_plate_label = _label(plate_box, 16, COLOR_TEXT)
+	_mood_label = _label(plate_box, 15, COLOR_MUTED)
+	var bubble := PanelContainer.new()
+	bubble.add_theme_stylebox_override("panel", _skin["bubble"])
+	bubble.position = Vector2(812, 196)
+	bubble.custom_minimum_size = Vector2(400, 0)
+	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(bubble)
+	_speech_label = _label(bubble, 18, Color("231a24"))
+	_speech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_speech_label.custom_minimum_size = Vector2(368, 0)
+	_tell_panel = _panel(_ui, "panel_dark", Vector2(812, 270))
+	_tell_panel.custom_minimum_size = Vector2(400, 0)
+	_tell_label = _label(_tell_panel, 16, COLOR_GOLD)
+	_tell_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tell_label.custom_minimum_size = Vector2(368, 0)
+	_tell_label.text = "버릇: 아직 아무것도 안 보인다"
 
-	# Bottom-left stack (speech, hint, hand info) that grows upward, clear of the faces.
-	var left_stack := VBoxContainer.new()
-	left_stack.add_theme_constant_override("separation", 10)
-	left_stack.anchor_top = 1.0
-	left_stack.anchor_bottom = 1.0
-	left_stack.offset_left = 24
-	left_stack.offset_right = 444
-	left_stack.offset_bottom = -86
-	left_stack.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	root.add_child(left_stack)
-	var speech_panel := PanelContainer.new()
-	speech_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(0, 0, 0, 0), 12, 14))
-	left_stack.add_child(speech_panel)
-	var speech_column := VBoxContainer.new()
-	speech_column.add_theme_constant_override("separation", 6)
-	speech_panel.add_child(speech_column)
-	_speech_label = _wrapped(speech_column, 18, COLOR_TEXT)
-	_tell_label = _wrapped(speech_column, 17, COLOR_GOLD)
-	_tell_label.visible = false
-	_dealer_label = _wrapped(speech_column, 17, COLOR_DEALER)
-	_hint_label = _wrapped(speech_column, 16, COLOR_HINT)
-	_hint_label.visible = false
-	var info := PanelContainer.new()
-	info.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(0, 0, 0, 0), 10, 12))
-	left_stack.add_child(info)
-	_hand_label = Label.new()
-	_hand_label.add_theme_font_size_override("font_size", 16)
-	info.add_child(_hand_label)
+	# The dealer's calls, in a box under the dealer on the left.
+	var dealer_box := _panel(_ui, "panel_dark", Vector2(16, 334))
+	dealer_box.custom_minimum_size = Vector2(340, 0)
+	_dealer_label = _label(dealer_box, 17, COLOR_DEALER)
+	_dealer_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dealer_label.custom_minimum_size = Vector2(312, 0)
 
-	# Bottom centre: the betting buttons.
-	_bet_row = _row(root)
-	_fold_button = _button(_bet_row, "폴드", Color("2b2420"), COLOR_TEXT, _on_player_action.bind(BettingRound.Action.FOLD))
-	_call_button = _button(_bet_row, "체크", Color("2b4a3c"), COLOR_TEXT, _on_player_action.bind(BettingRound.Action.CALL))
-	_raise_button = _button(_bet_row, "레이즈", COLOR_BRASS, Color("1b1714"), _on_player_action.bind(BettingRound.Action.RAISE))
-	_all_in_button = _button(_bet_row, "올인", COLOR_RED, Color("1b1714"), _on_player_action.bind(BettingRound.Action.ALL_IN))
+	# Board: five slots that stay visible while empty, pot under it.
+	var slots := Control.new()
+	slots.set_anchors_preset(Control.PRESET_FULL_RECT)
+	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(slots)
+	var slot_texture := load(TABLE_ART + "cards/card_slot.png") as Texture2D
+	for i in 5:
+		var slot := _make_card_rect(Vector2(88, 120))
+		slot.texture = slot_texture
+		slot.position = _board_spot(i)
+		slots.add_child(slot)
+	var cards_layer := Control.new()
+	cards_layer.name = "Cards"
+	cards_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cards_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(cards_layer)
+	_pot_label = _label(_ui, 24, COLOR_GOLD)
+	_pot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pot_label.position = Vector2(540, 446)
+	_pot_label.size = Vector2(200, 34)
+	_pot_label.pivot_offset = Vector2(100, 17)
+	_pot_label.add_theme_constant_override("outline_size", 8)
+	_pot_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
-	_rules_button = _button(root, "족보·규칙", Color("2b2420"), COLOR_TEXT, _on_rules_pressed)
-	_rules_button.position = Vector2(1136, 640)
-	_rules_button.custom_minimum_size = Vector2(120, 56)
+	# Player corner: hand strength and chips above the two hole cards.
+	var me := _panel(_ui, "panel_dark", Vector2(16, 446))
+	me.custom_minimum_size = Vector2(340, 0)
+	var me_box := _vbox(me, 2)
+	_hand_label = _label(me_box, 18, COLOR_GOLD)
+	_my_chips_label = _label(me_box, 16, COLOR_TEXT)
+	_button_tag = _label(me_box, 14, COLOR_MUTED)
 
-	_result_panel = PanelContainer.new()
-	_result_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_BRASS, 14, 20))
-	_result_panel.position = Vector2(892, 250)
-	_result_panel.custom_minimum_size = Vector2(364, 0)
-	_result_panel.visible = false
-	root.add_child(_result_panel)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	_result_panel.add_child(column)
-	_result_label = Label.new()
-	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_result_label.custom_minimum_size = Vector2(320, 0)
-	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(_result_label)
+	# Dealer's whisper for beginners.
+	_hint_panel = _panel(_ui, "panel", Vector2(270, 500))
+	_hint_panel.custom_minimum_size = Vector2(360, 0)
+	_hint_label = _label(_hint_panel, 16, COLOR_HINT)
+	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint_label.custom_minimum_size = Vector2(330, 0)
+	_hint_panel.visible = false
+
+	# Actions, bottom right: turn line, raise stepper, four big buttons.
+	_turn_label = _label(_ui, 19, COLOR_TEXT)
+	_turn_label.position = Vector2(660, 560)
+	_turn_label.size = Vector2(330, 40)
+	_turn_label.add_theme_constant_override("outline_size", 8)
+	_turn_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_raise_less = _button(_ui, "−", "dark", _step_raise.bind(-1), Vector2(56, 44))
+	_raise_less.position = Vector2(1000, 556)
+	_raise_more = _button(_ui, "+", "dark", _step_raise.bind(1), Vector2(56, 44))
+	_raise_more.position = Vector2(1062, 556)
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
-	column.add_child(row)
-	_next_button = _button(row, "다음 판", COLOR_BRASS, Color("1b1714"), _start_hand)
-	_leave_button = _button(row, "일어나기", Color("2b2420"), COLOR_TEXT, _leave)
+	row.add_theme_constant_override("separation", 8)
+	row.position = Vector2(660, 606)
+	_ui.add_child(row)
+	_fold_button = _button(row, "폴드", "dark", _on_player_action.bind(BettingRound.Action.FOLD), Vector2(118, 92))
+	_call_button = _button(row, "체크", "green", _on_player_action.bind(BettingRound.Action.CALL), Vector2(150, 92))
+	_raise_button = _button(row, "레이즈", "brass", _on_player_action.bind(BettingRound.Action.RAISE), Vector2(170, 92))
+	_all_in_button = _button(row, "올인", "red", _on_player_action.bind(BettingRound.Action.ALL_IN), Vector2(130, 92))
 
-	_banner = Label.new()
-	_banner.add_theme_font_size_override("font_size", 64)
-	_banner.add_theme_constant_override("outline_size", 14)
-	_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	# Notebook drop-down (toggled from the top-right button).
+	_notebook_panel = _panel(_ui, "panel", Vector2(812, 66))
+	_notebook_panel.custom_minimum_size = Vector2(456, 0)
+	_notebook_label = _label(_notebook_panel, 16, COLOR_TEXT)
+	_notebook_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notebook_label.custom_minimum_size = Vector2(424, 0)
+	_notebook_panel.visible = false
+
+	_emote = _label(_ui, 34, COLOR_TEXT)
+	_emote.add_theme_constant_override("outline_size", 12)
+	_emote.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	_emote.visible = false
+
+	_banner = _label(_ui, 64, COLOR_GOLD)
+	_banner.add_theme_constant_override("outline_size", 16)
+	_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.position = Vector2(340, 170)
 	_banner.size = Vector2(600, 90)
 	_banner.pivot_offset = _banner.size * 0.5
 	_banner.visible = false
-	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_banner)
 
-	# Tutorial / rules overlay.
-	_overlay = PanelContainer.new()
-	_overlay.add_theme_stylebox_override("panel", _box(Color(0.07, 0.06, 0.05, 0.97), COLOR_DEALER, 16, 26))
-	_overlay.position = Vector2(270, 70)
-	_overlay.custom_minimum_size = Vector2(740, 0)
-	_overlay.visible = false
-	root.add_child(_overlay)
-	var overlay_column := VBoxContainer.new()
-	overlay_column.add_theme_constant_override("separation", 16)
-	_overlay.add_child(overlay_column)
-	_overlay_title = Label.new()
-	_overlay_title.add_theme_font_size_override("font_size", 24)
-	_overlay_title.add_theme_color_override("font_color", COLOR_DEALER)
-	overlay_column.add_child(_overlay_title)
-	_overlay_body = Label.new()
-	_overlay_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_overlay_body.custom_minimum_size = Vector2(688, 0)
-	_overlay_body.add_theme_font_size_override("font_size", 19)
-	overlay_column.add_child(_overlay_body)
+	# Result card, centred, showing both hands.
+	_result_panel = _panel(_ui, "panel", Vector2(330, 262))
+	_result_panel.custom_minimum_size = Vector2(620, 0)
+	var result_box := _vbox(_result_panel, 12)
+	_result_title = _label(result_box, 40, COLOR_GOLD)
+	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_label = _label(result_box, 18, COLOR_TEXT)
+	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_label.custom_minimum_size = Vector2(580, 0)
+	var hands_row := HBoxContainer.new()
+	hands_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hands_row.add_theme_constant_override("separation", 40)
+	result_box.add_child(hands_row)
+	_result_mine = _mini_hand(hands_row, "나")
+	_result_theirs = _mini_hand(hands_row, opp["name"])
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 14)
+	result_box.add_child(buttons)
+	_next_button = _button(buttons, "다음 판", "brass", _start_hand, Vector2(170, 64))
+	_leave_button = _button(buttons, "일어나기", "dark", _leave, Vector2(170, 64))
+	_result_panel.visible = false
+
+	# Tutorial / rules: a dealer card with the dealer's portrait.
+	_overlay = _panel(_ui, "panel", Vector2(190, 70))
+	_overlay.custom_minimum_size = Vector2(900, 0)
 	var overlay_row := HBoxContainer.new()
-	overlay_row.alignment = BoxContainer.ALIGNMENT_END
-	overlay_row.add_theme_constant_override("separation", 12)
-	overlay_column.add_child(overlay_row)
-	_overlay_skip = _button(overlay_row, "설명 건너뛰기", Color("2b2420"), COLOR_TEXT, _finish_tutorial)
-	_overlay_next = _button(overlay_row, "다음", COLOR_BRASS, Color("1b1714"), _on_overlay_next)
+	overlay_row.add_theme_constant_override("separation", 22)
+	_overlay.add_child(overlay_row)
+	var portrait := TextureRect.new()
+	portrait.texture = load(TABLE_ART + "dealer_idle.png")
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.custom_minimum_size = Vector2(132, 192)
+	overlay_row.add_child(portrait)
+	var overlay_column := _vbox(overlay_row, 14)
+	_overlay_title = _label(overlay_column, 26, COLOR_DEALER)
+	_overlay_body = _label(overlay_column, 19, COLOR_TEXT)
+	_overlay_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overlay_body.custom_minimum_size = Vector2(680, 0)
+	var overlay_buttons := HBoxContainer.new()
+	overlay_buttons.alignment = BoxContainer.ALIGNMENT_END
+	overlay_buttons.add_theme_constant_override("separation", 12)
+	overlay_column.add_child(overlay_buttons)
+	_overlay_skip = _button(overlay_buttons, "설명 건너뛰기", "dark", _finish_tutorial, Vector2(180, 60))
+	_overlay_next = _button(overlay_buttons, "다음", "brass", _on_overlay_next, Vector2(150, 60))
+	_overlay.visible = false
 
-	_show_rows()
+	_update_tilt_visual()
 
 
-func _row(parent: Control) -> HBoxContainer:
+func _mini_hand(parent: Control, title: String) -> HBoxContainer:
+	var column := _vbox(parent, 6)
+	var caption := _label(column, 16, COLOR_MUTED)
+	caption.text = title
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.position = Vector2(460, 640)
-	parent.add_child(row)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	column.add_child(row)
 	return row
 
 
-func _show_rows() -> void:
-	if not _bet_row:
+func _fill_mini_hand(row: HBoxContainer, cards: Array, face_up: bool) -> void:
+	for child in row.get_children():
+		child.queue_free()
+	for card in cards:
+		var rect := _make_card_rect(Vector2(66, 90))
+		rect.texture = _card_textures[card] if face_up else _card_back
+		row.add_child(rect)
+
+
+func _update_actions() -> void:
+	if not _fold_button:
 		return
 	var my_turn := phase == Phase.BET and betting != null and not betting.finished and betting.actor == 0
-	_bet_row.visible = phase == Phase.BET or phase == Phase.DEALING
+	var show_actions := phase == Phase.BET or phase == Phase.DEALING
+	for b in [_fold_button, _call_button, _raise_button, _all_in_button]:
+		b.visible = show_actions
 	_fold_button.disabled = not my_turn
 	_call_button.disabled = not my_turn
 	_raise_button.disabled = not (my_turn and betting.can_raise(0))
 	_all_in_button.disabled = not (my_turn and betting.stacks[0] > 0)
+	_raise_less.visible = show_actions
+	_raise_more.visible = show_actions
+	_raise_less.disabled = not (my_turn and betting.can_raise(0)) or _raise_steps <= 0
+	_raise_more.disabled = not (my_turn and betting.can_raise(0)) or _current_raise() >= betting.max_raise(0)
+	if my_turn:
+		var to_call := betting.to_call(0)
+		_turn_label.text = "▶ 내 차례 · " + ("체크하거나 올릴 수 있다" if to_call == 0 else "%d칩 더 내야 따라간다" % to_call)
+		_turn_label.add_theme_color_override("font_color", COLOR_GOLD)
+	elif phase == Phase.BET and betting != null and not betting.finished:
+		_turn_label.text = "%s 생각 중…" % opp["name"]
+		_turn_label.add_theme_color_override("font_color", COLOR_MUTED)
+	elif phase == Phase.DEALING:
+		_turn_label.text = "딜러가 카드를 돌리는 중…"
+		_turn_label.add_theme_color_override("font_color", COLOR_MUTED)
+	else:
+		_turn_label.text = ""
+
+
+func _show_rows() -> void:
+	_update_actions()
+
+
+## Raise size chosen with the − / + stepper: steps of one big blind above the default.
+func _current_raise() -> int:
+	if betting == null:
+		return BIG_BLIND
+	var base := maxi(BIG_BLIND, floori(betting.pot() * 0.6))
+	return clampi(base + _raise_steps * BIG_BLIND, 1, maxi(betting.max_raise(0), 1))
+
+
+func _step_raise(direction: int) -> void:
+	_play("tick")
+	_raise_steps = maxi(0, _raise_steps + direction)
+	_update_ui()
 
 
 func _update_ui() -> void:
 	var pot := betting.pot() if betting and phase != Phase.RESULT else 0
 	var shown := _shown_stacks()
-	_status_label.text = "내 영혼 칩 %d   ·   상대 칩 %d   ·   판돈 %d   ·   %s" % [shown[0], shown[1], pot, Game.reputation_text()]
+	_pot_label.text = "판돈 %d" % pot if pot > 0 else ""
+	_my_chips_label.text = "내 영혼 칩 %d   ·   %s" % [shown[0], Game.reputation_text()]
+	_opp_plate_label.text = "상대 칩 %d" % shown[1]
 	if player_hole.size() == 2:
-		var board_text := Cards.labels(board) if not board.is_empty() else "아직 없음"
-		_hand_label.text = "내 카드: %s  →  %s\n바닥 (%s): %s" % [Cards.labels(player_hole), Holdem.hand_name(player_hole, board), Holdem.STREET_NAMES[street], board_text]
+		_hand_label.text = "지금: %s" % Holdem.hand_name(player_hole, board)
 	else:
 		_hand_label.text = "카드를 기다리는 중…"
 	_update_pot_visual()
 	if betting and not betting.finished:
 		var to_call := betting.to_call(0)
-		_call_button.text = "체크" if to_call == 0 else "콜 %d" % mini(to_call, betting.stacks[0])
-		_raise_button.text = "레이즈 +%d" % _player_raise_size()
-		_all_in_button.text = "올인 %d" % betting.stacks[0]
-	_show_rows()
+		_call_button.text = "체크" if to_call == 0 else "콜\n%d" % mini(to_call, betting.stacks[0])
+		_raise_button.text = "레이즈\n+%d" % _current_raise()
+		_all_in_button.text = "올인\n%d" % betting.stacks[0]
+	if phase != Phase.BET:
+		_raise_steps = 0
+	_update_actions()
 
 
 func _update_notebook() -> void:
@@ -1213,18 +1334,37 @@ func _update_notebook() -> void:
 	var header := "버릇 수첩 · %s" % opp["name"]
 	if lines.is_empty():
 		_notebook_label.text = header + "\n아직 확인한 버릇이 없다. 결판까지 가면 적힌다."
+		_notebook_button.text = "버릇 수첩"
 	else:
 		_notebook_label.text = header + "\n" + "\n".join(lines)
+		_notebook_button.text = "버릇 수첩 %d" % lines.size()
+		_flash(_notebook_button)
+
+
+func _toggle_notebook() -> void:
+	_play("tick")
+	_notebook_panel.visible = not _notebook_panel.visible
 
 
 func _show_result(text: String, can_continue: bool) -> void:
+	_result_title.text = _last_banner if _last_banner != "" else "결과"
+	_result_title.add_theme_color_override("font_color", _last_banner_color)
 	_result_label.text = text
+	var showdown := betting != null and betting.folded < 0 and board.size() == 5
+	_fill_mini_hand(_result_mine, player_hole, true)
+	_fill_mini_hand(_result_theirs, opp_hole, showdown)
 	_next_button.visible = can_continue
 	_leave_button.text = "일어나기" if can_continue else "테이블 떠나기"
 	_result_panel.visible = true
+	_result_panel.scale = Vector2.ONE * 0.9
+	_result_panel.pivot_offset = Vector2(310, 150)
+	var tween := create_tween()
+	tween.tween_property(_result_panel, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _show_banner(text: String, color: Color) -> void:
+	_last_banner = text
+	_last_banner_color = color
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
 	_banner.visible = true
@@ -1233,58 +1373,78 @@ func _show_banner(text: String, color: Color) -> void:
 	var tween := create_tween()
 	tween.tween_property(_banner, "scale", Vector2.ONE * 1.12, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_property(_banner, "scale", Vector2.ONE, 0.1)
-	tween.tween_interval(1.1)
-	tween.tween_property(_banner, "modulate:a", 0.0, 0.4)
+	tween.tween_interval(0.7)
+	tween.tween_property(_banner, "modulate:a", 0.0, 0.3)
 	tween.tween_callback(func() -> void: _banner.visible = false)
 
 
 func _say(text: String) -> void:
-	_speech_label.text = "%s: “%s”" % [opp["name"], text]
+	_speech_label.text = "“%s”" % text
 
 
-func _label(parent: Control, at: Vector2, font_size: int, color: Color) -> Label:
+func _flash(node: CanvasItem) -> void:
+	if not node:
+		return
+	var tween := create_tween()
+	tween.tween_property(node, "modulate", Color(1.6, 1.5, 1.2), 0.08)
+	tween.tween_property(node, "modulate", Color.WHITE, 0.3)
+
+
+func _bump_label(label: Label) -> void:
+	var tween := create_tween()
+	tween.tween_property(label, "scale", Vector2.ONE * 1.15, 0.08)
+	tween.tween_property(label, "scale", Vector2.ONE, 0.12)
+
+
+func _stylebox(name: String, content: int) -> StyleBoxTexture:
+	var box := StyleBoxTexture.new()
+	box.texture = load(TABLE_ART + name + ".png")
+	box.set_texture_margin_all(12)
+	box.set_content_margin_all(content)
+	return box
+
+
+func _panel(parent: Control, style: String, at: Vector2) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _skin[style])
+	panel.position = at
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(panel)
+	return panel
+
+
+func _vbox(parent: Control, separation: int) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", separation)
+	parent.add_child(box)
+	return box
+
+
+func _label(parent: Control, font_size: int, color: Color) -> Label:
 	var label := Label.new()
-	label.position = at
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)
 	return label
 
 
-func _wrapped(parent: Control, font_size: int, color: Color) -> Label:
-	var label := Label.new()
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(392, 0)
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", color)
-	parent.add_child(label)
-	return label
-
-
-func _button(parent: Control, text: String, bg: Color, fg: Color, on_press: Callable) -> Button:
+func _button(parent: Control, text: String, variant: String, on_press: Callable, min_size: Vector2) -> Button:
 	var button := Button.new()
 	button.text = text
-	# Big enough for a thumb on a phone screen.
-	button.custom_minimum_size = Vector2(120, 56)
+	button.custom_minimum_size = min_size
 	button.add_theme_font_size_override("font_size", 20)
+	var fg := Color("231a24") if variant == "brass" else COLOR_TEXT
 	button.add_theme_color_override("font_color", fg)
 	button.add_theme_color_override("font_hover_color", fg)
 	button.add_theme_color_override("font_pressed_color", fg)
-	button.add_theme_color_override("font_disabled_color", fg.darkened(0.5))
-	button.add_theme_stylebox_override("normal", _box(bg, bg.lightened(0.2), 8, 14))
-	button.add_theme_stylebox_override("hover", _box(bg.lightened(0.12), bg.lightened(0.35), 8, 14))
-	button.add_theme_stylebox_override("pressed", _box(bg.darkened(0.15), bg.lightened(0.2), 8, 14))
-	button.add_theme_stylebox_override("disabled", _box(bg.darkened(0.55), bg.darkened(0.3), 8, 14))
+	button.add_theme_color_override("font_focus_color", fg)
+	button.add_theme_color_override("font_disabled_color", Color(fg, 0.45))
+	button.add_theme_stylebox_override("normal", _stylebox("btn_" + variant, 10))
+	button.add_theme_stylebox_override("hover", _stylebox("btn_" + variant, 10))
+	button.add_theme_stylebox_override("pressed", _stylebox("btn_%s_pressed" % variant, 10))
+	button.add_theme_stylebox_override("disabled", _stylebox("btn_%s_disabled" % variant, 10))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	button.pressed.connect(on_press)
 	parent.add_child(button)
 	return button
-
-
-func _box(bg: Color, border: Color, radius: int, padding: int) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = bg
-	box.border_color = border
-	box.set_border_width_all(1 if border.a > 0.0 else 0)
-	box.set_corner_radius_all(radius)
-	box.set_content_margin_all(padding)
-	return box
