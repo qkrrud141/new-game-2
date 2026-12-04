@@ -8,3 +8,9 @@ Library/
 Temp/
 obj/
 Logs/
+
+# Godot
+.godot/
+*.import.tmp
+run.log
+test.log

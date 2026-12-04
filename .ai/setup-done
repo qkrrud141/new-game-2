@@ -1,0 +1,10 @@
+date: 2026-12-04 (Asia/Seoul)
+engine: godot 4.7.2 stable (official linux x86_64 release, used headless in the cloud workspace)
+project: project.godot at repo root, GDScript, GL Compatibility renderer
+installed: nothing inside the repo (no add-ons)
+verify:
+  - import: godot --headless --path . --import  -> clean log
+  - unit tests: godot --headless --path . --script res://tests/test_runner.gd -> 624 passed, 0 failed (exit 0); a deliberately broken check exits 1
+  - play-through: godot --headless --path . --script res://tests/smoke_play.gd -> 0 failed checks, no SCRIPT ERROR
+  - screenshots: xvfb-run godot --path . --rendering-driver opengl3 --script res://tests/screenshot.gd -- <dir> -> floor and table render correctly
+notes: headless runs do not check audio. Korean text uses the OS font fallback (Malgun Gothic on Windows).

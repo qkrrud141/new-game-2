@@ -1,0 +1,110 @@
+extends SceneTree
+## Headless play-through: floor -> table -> several poker hands -> back to the floor,
+## then a forced bust to check the game-over path. Presses the real UI buttons.
+## Run: godot --headless --path . --script res://tests/smoke_play.gd > play.log 2>&1
+## Then: grep -nE "SCRIPT ERROR|^ERROR:" play.log   (no match = clean). Exit 1 if a step fails.
+
+var failed := 0
+
+
+func _initialize() -> void:
+	await process_frame
+	var game: Node = root.get_node_or_null("Game")
+	_check(game != null, "Game autoload is present")
+	if game == null:
+		quit(1)
+		return
+
+	change_scene_to_file("res://scenes/floor_2d.tscn")
+	await _frames(10)
+	_check(current_scene != null and current_scene.name == "Floor2D", "floor scene loaded")
+
+	game.enter_table("goblin", Vector2(400, 420))
+	await _seconds(1.5)
+	_check(current_scene != null and current_scene.name == "Table3D", "switched to 3D table")
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 314
+	var hands := await _play_hands(rng, 12)
+	print("SMOKE hands played: %d, soul chips now %d" % [hands, game.soul_chips])
+	_check(hands >= 1, "at least one hand resolved")
+
+	var table: Node = current_scene
+	table._leave_button.pressed.emit()
+	await _seconds(1.5)
+	_check(current_scene != null and current_scene.name == "Floor2D", "returned to 2D floor")
+
+	# Bust on purpose: sit with 1 chip and go all in until the chips are gone.
+	game.soul_chips = 1
+	game.enter_table("rat", Vector2(880, 420))
+	await _seconds(1.5)
+	table = current_scene
+	var guard := 0
+	while game.soul_chips > 0 and guard < 40 and table.opp_stack > 0:
+		guard += 1
+		await _wait_for_turn_or_result(table)
+		if table._result_panel.visible:
+			if table._next_button.visible:
+				table._next_button.pressed.emit()
+			else:
+				break
+		elif not table._all_in_button.disabled:
+			table._all_in_button.pressed.emit()
+		elif not table._call_button.disabled:
+			table._call_button.pressed.emit()
+	await _wait_for_turn_or_result(table)
+	print("SMOKE bust test: soul chips %d, opponent chips %d" % [game.soul_chips, table.opp_stack])
+	table._leave_button.pressed.emit()
+	await _seconds(1.5)
+	_check(current_scene != null and current_scene.name == "Floor2D", "back on the floor after leaving or game over")
+
+	print("SMOKE done, %d failed checks" % failed)
+	quit(1 if failed > 0 else 0)
+
+
+func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
+	var table: Node = current_scene
+	var resolved := 0
+	var guard := 0
+	while resolved < count and guard < 200:
+		guard += 1
+		await _wait_for_turn_or_result(table)
+		if table._result_panel.visible:
+			resolved += 1
+			if not table._next_button.visible:
+				break
+			table._next_button.pressed.emit()
+			continue
+		var options: Array = []
+		for button in [table._fold_button, table._call_button, table._call_button, table._raise_button, table._all_in_button]:
+			if not button.disabled:
+				options.append(button)
+		if options.is_empty():
+			continue
+		options[rng.randi_range(0, options.size() - 1)].pressed.emit()
+	return resolved
+
+
+func _wait_for_turn_or_result(table: Node) -> void:
+	for i in 300:
+		if table._result_panel.visible or not table._call_button.disabled:
+			return
+		await process_frame
+	_check(false, "timed out waiting for the player's turn")
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _seconds(s: float) -> void:
+	await create_timer(s).timeout
+
+
+func _check(condition: bool, label: String) -> void:
+	if condition:
+		print("SMOKE ok: " + label)
+	else:
+		failed += 1
+		push_error("SMOKE FAIL: " + label)

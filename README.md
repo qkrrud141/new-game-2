@@ -1,4 +1,27 @@
-# ai-dev-starter
+# 마왕성 올인 (가제)
+
+칼 대신 칩을 들고 마왕성 40층을 오르는 도박 로그라이크입니다. 기획서: [docs/GDD.md](docs/GDD.md)
+
+지금 들어 있는 것 (프로토타입, 마일스톤 1): 마왕성 1층. 2D로 돌아다니다가 테이블에 앉으면 3D로 넘어가 몬스터와 3장 포커를 칩니다. 상대는 둘입니다. 고블린 계산원(계산꾼)과 쥐 허풍쟁이(허세꾼)이고, 둘 다 이기면 계단이 열립니다.
+
+## 실행하기
+
+1. [Godot 4.7](https://godotengine.org/download)을 설치합니다 (표준 버전, .NET 아님).
+2. Godot에서 이 폴더의 `project.godot`를 열고 F5를 누릅니다.
+
+조작: WASD 또는 방향키로 이동, E로 테이블에 앉기. 테이블에서는 마우스로 폴드, 체크/콜, 레이즈, 올인을 누릅니다.
+
+## 테스트
+
+```bash
+godot --headless --path . --import
+godot --headless --path . --script res://tests/test_runner.gd   # 규칙 테스트, 실패하면 종료 코드 1
+godot --headless --path . --script res://tests/smoke_play.gd    # 2D → 3D → 여러 판 → 2D 자동 플레이
+```
+
+---
+
+# ai-dev-starter (이 저장소에 함께 들어 있는 AI 개발 킷)
 
 어떤 AI 코딩 도구든 이 폴더를 열면 바로 일을 시작할 수 있게 만든 시작 키트입니다. 게임(Unity, Godot, Unreal, 웹게임)과 일반 소프트웨어 모두 쓸 수 있습니다.
 
