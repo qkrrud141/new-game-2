@@ -241,7 +241,7 @@ func _update_prompt() -> void:
 		if Game.defeated.has(near_table):
 			_prompt_label.text = "%s · 이미 이긴 상대 (동료가 되었다)" % data["name"]
 		else:
-			_prompt_label.text = "E: %s의 포커 테이블에 앉기 · 상대 칩 %d · 딜러 있음" % [data["name"], data["chips"]]
+			_prompt_label.text = "E: %s의 홀덤 테이블에 앉기 · 상대 칩 %d · 딜러 있음" % [data["name"], data["chips"]]
 	elif on_stairs:
 		_prompt_label.text = "E: 2층으로 올라가기" if Game.all_defeated() else "계단이 잠겨 있다. 이 층의 두 테이블을 모두 이겨야 한다."
 	else:

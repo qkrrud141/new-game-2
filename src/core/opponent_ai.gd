@@ -1,6 +1,6 @@
 class_name OpponentAI
 extends RefCounted
-## Monster gambler brain (pure logic, no nodes).
+## Monster gambler brain (pure logic, no nodes). Game-agnostic: it reasons from equity.
 ## At the deal the monster picks a plan from its hand strength. The plan drives its bets
 ## and its tell (a visible habit). Each personality has one signature tell that is
 ## usually, but not always, honest. Reading that tell is the core skill of the game.
@@ -52,8 +52,6 @@ const LINES := {
 		"win": ["예상대로군.", "확률은 배신하지 않아."],
 		"lose": ["…계산 착오다.", "있을 수 없는 확률이군."],
 		"tilt": ["이건 통계적으로 말이 안 돼!", "다시 계산해… 다시!"],
-		"stand": ["바꿀 필요 없다.", "이대로 충분해."],
-		"swap": ["한 장 주게.", "변수를 하나 바꾸지."],
 	},
 	Personality.BLUFFER: {
 		"greet": ["크하하! 털어 주마!", "오늘 운이 좋아 보이는데? 내가 뺏어야지."],
@@ -64,8 +62,6 @@ const LINES := {
 		"win": ["크하하! 내 말이 맞지?", "역시 난 천재야!"],
 		"lose": ["뭐, 뭐야 이거!", "치사하게!"],
 		"tilt": ["이번엔 진짜다! 다 걸어!", "열받네! 덤벼!"],
-		"stand": ["난 이대로 간다. 무섭냐?", "바꿀 게 없는데?"],
-		"swap": ["음… 한 장만.", "이건 실수로 받은 거야."],
 	},
 }
 
@@ -101,26 +97,12 @@ func make_plan(equity: float) -> int:
 	return Plan.WEAK
 
 
-## After the card exchange: a bluff that stood pat keeps bluffing (it is representing strength),
-## everything else re-plans from the new hand.
-func replan(previous_plan: int, equity: float, stood_pat: bool) -> int:
-	if previous_plan == Plan.BLUFF and stood_pat and equity < 0.5:
+## On each new street: a bluff tends to keep its story going while the hand stays weak
+## (a "barrel"); everything else re-plans from the new equity.
+func replan(previous_plan: int, equity: float) -> int:
+	if previous_plan == Plan.BLUFF and equity < 0.5 and rng.randf() < 0.7:
 		return Plan.BLUFF
 	return make_plan(equity)
-
-
-## Which hidden card (index 1 or 2) to exchange, or -1 to stand pat.
-## Card 0 is the face-up card and is never exchanged.
-func choose_exchange(cards: Array, plan: int) -> int:
-	if plan == Plan.STRONG:
-		return -1
-	if plan == Plan.BLUFF:
-		var stand_chance := 0.75 if personality == Personality.BLUFFER else 0.55
-		if rng.randf() < stand_chance:
-			return -1
-	if Poker3.category_of(Poker3.evaluate(cards)) >= Poker3.Category.PAIR:
-		return -1
-	return 1 if Poker3.rank_of(cards[1]) <= Poker3.rank_of(cards[2]) else 2
 
 
 func add_tilt(amount: int) -> void:

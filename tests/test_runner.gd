@@ -8,30 +8,32 @@ var failed := 0
 
 # Card helper: rank 2..14, suit 0..3 (0 spade, 1 heart, 2 diamond, 3 club).
 static func c(rank: int, suit: int) -> int:
-	return suit * 13 + (rank - 2)
+	return Cards.make(rank, suit)
 
 
 func _initialize() -> void:
 	var tests := [
 		"test_card_helpers",
-		"test_category_order",
-		"test_three_card_special_rules",
-		"test_tiebreaks",
 		"test_deck_is_full_and_shuffled",
-		"test_equity_bounds",
+		"test_holdem_categories",
+		"test_holdem_best_five_of_seven",
+		"test_holdem_tiebreaks",
+		"test_holdem_hand_names",
+		"test_holdem_equity",
 		"test_betting_check_check",
 		"test_betting_fold",
 		"test_betting_raise_call",
 		"test_betting_short_all_in_refund",
 		"test_betting_raise_cap",
 		"test_payout_split",
+		"test_betting_carried_pot",
+		"test_betting_blinds",
 		"test_ai_plan_and_tells",
 		"test_ai_decisions_are_legal",
-		"test_chip_conservation_simulation",
-		"test_betting_carried_pot",
-		"test_ai_exchange_and_replan",
+		"test_ai_replan",
 		"test_ai_tilt",
 		"test_tell_notebook",
+		"test_holdem_hand_simulation",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -67,57 +69,19 @@ func check_eq(actual, expected, label: String) -> void:
 
 
 func test_card_helpers() -> bool:
-	check_eq(Poker3.rank_of(c(14, 0)), 14, "ace rank")
-	check_eq(Poker3.suit_of(c(9, 3)), 3, "club suit")
-	check_eq(Poker3.card_label(c(13, 1)), "♥K", "label")
-	check(Poker3.is_red(c(5, 2)), "diamond is red")
-	check(not Poker3.is_red(c(5, 0)), "spade is black")
-	return true
-
-
-func test_category_order() -> bool:
-	var high := [c(14, 0), c(9, 1), c(4, 2)]
-	var pair := [c(2, 0), c(2, 1), c(4, 2)]
-	var flush := [c(2, 0), c(7, 0), c(11, 0)]
-	var straight := [c(5, 0), c(6, 1), c(7, 2)]
-	var trips := [c(3, 0), c(3, 1), c(3, 2)]
-	var straight_flush := [c(5, 1), c(6, 1), c(7, 1)]
-	var ordered := [high, pair, flush, straight, trips, straight_flush]
-	for i in ordered.size() - 1:
-		check(Poker3.evaluate(ordered[i]) < Poker3.evaluate(ordered[i + 1]), "category %d below %d" % [i, i + 1])
-	check_eq(Poker3.hand_name(trips), "트리플", "trips name")
-	check_eq(Poker3.hand_name(high), "하이카드", "high card name")
-	return true
-
-
-func test_three_card_special_rules() -> bool:
-	var wheel := [c(14, 0), c(2, 1), c(3, 2)]
-	check_eq(Poker3.category_of(Poker3.evaluate(wheel)), Poker3.Category.STRAIGHT, "A-2-3 is a straight")
-	var low_straight := [c(2, 0), c(3, 1), c(4, 2)]
-	check(Poker3.evaluate(wheel) < Poker3.evaluate(low_straight), "A-2-3 is the lowest straight")
-	var ace_high_straight := [c(12, 0), c(13, 1), c(14, 2)]
-	check(Poker3.evaluate(ace_high_straight) > Poker3.evaluate(low_straight), "Q-K-A beats 2-3-4")
-	var not_straight := [c(13, 0), c(14, 1), c(2, 2)]
-	check_eq(Poker3.category_of(Poker3.evaluate(not_straight)), Poker3.Category.HIGH_CARD, "K-A-2 is not a straight")
-	return true
-
-
-func test_tiebreaks() -> bool:
-	var pair_kings := [c(13, 0), c(13, 1), c(2, 2)]
-	var pair_queens := [c(12, 0), c(12, 1), c(14, 2)]
-	check_eq(Poker3.compare(pair_kings, pair_queens), 1, "higher pair wins")
-	var pair_kings_ace := [c(13, 2), c(13, 3), c(14, 0)]
-	check_eq(Poker3.compare(pair_kings_ace, pair_kings), 1, "kicker decides equal pairs")
-	var a := [c(14, 0), c(10, 1), c(4, 2)]
-	var b := [c(14, 1), c(10, 2), c(4, 3)]
-	check_eq(Poker3.compare(a, b), 0, "same ranks tie")
+	check_eq(Cards.rank_of(c(14, 0)), 14, "ace rank")
+	check_eq(Cards.suit_of(c(9, 3)), 3, "club suit")
+	check_eq(Cards.label(c(13, 1)), "♥K", "label")
+	check_eq(Cards.labels([c(14, 0), c(10, 2)]), "♠A ♦10", "labels")
+	check(Cards.is_red(c(5, 2)), "diamond is red")
+	check(not Cards.is_red(c(5, 0)), "spade is black")
 	return true
 
 
 func test_deck_is_full_and_shuffled() -> bool:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
-	var deck := Poker3.new_deck(rng)
+	var deck := Cards.new_deck(rng)
 	check_eq(deck.size(), 52, "deck size")
 	var seen := {}
 	for card in deck:
@@ -131,17 +95,73 @@ func test_deck_is_full_and_shuffled() -> bool:
 	return true
 
 
-func test_equity_bounds() -> bool:
+func test_holdem_categories() -> bool:
+	var hands := [
+		[c(14, 0), c(9, 1), c(7, 2), c(4, 3), c(2, 0)],
+		[c(9, 0), c(9, 1), c(7, 2), c(4, 3), c(2, 0)],
+		[c(9, 0), c(9, 1), c(7, 2), c(7, 3), c(2, 0)],
+		[c(9, 0), c(9, 1), c(9, 2), c(7, 3), c(2, 0)],
+		[c(5, 0), c(6, 1), c(7, 2), c(8, 3), c(9, 0)],
+		[c(2, 1), c(6, 1), c(9, 1), c(11, 1), c(13, 1)],
+		[c(9, 0), c(9, 1), c(9, 2), c(7, 3), c(7, 0)],
+		[c(9, 0), c(9, 1), c(9, 2), c(9, 3), c(2, 0)],
+		[c(5, 2), c(6, 2), c(7, 2), c(8, 2), c(9, 2)],
+	]
+	for i in hands.size():
+		check_eq(Holdem.category_of(Holdem.evaluate(hands[i])), i, "category %s" % Holdem.CATEGORY_NAMES[i])
+		if i > 0:
+			check(Holdem.evaluate(hands[i - 1]) < Holdem.evaluate(hands[i]), "%s beats %s" % [Holdem.CATEGORY_NAMES[i], Holdem.CATEGORY_NAMES[i - 1]])
+	var wheel := [c(14, 0), c(2, 1), c(3, 2), c(4, 3), c(5, 0)]
+	check_eq(Holdem.category_of(Holdem.evaluate(wheel)), Holdem.Category.STRAIGHT, "A-2-3-4-5 is a straight")
+	var six_high := [c(2, 0), c(3, 1), c(4, 2), c(5, 3), c(6, 0)]
+	check(Holdem.evaluate(wheel) < Holdem.evaluate(six_high), "the wheel is the lowest straight")
+	var no_wrap := [c(12, 0), c(13, 1), c(14, 2), c(2, 3), c(3, 0)]
+	check_eq(Holdem.category_of(Holdem.evaluate(no_wrap)), Holdem.Category.HIGH_CARD, "Q-K-A-2-3 does not wrap")
+	return true
+
+
+func test_holdem_best_five_of_seven() -> bool:
+	# Five hearts and three nines among seven cards: the flush is the best five.
+	var seven := [c(14, 1), c(3, 1), c(9, 1), c(10, 1), c(2, 1), c(9, 0), c(9, 2)]
+	check_eq(Holdem.category_of(Holdem.evaluate(seven)), Holdem.Category.FLUSH, "flush beats the trips it hides")
+	# Six-card straight: the highest five count.
+	var run := [c(4, 0), c(5, 1), c(6, 2), c(7, 3), c(8, 0), c(9, 1), c(13, 2)]
+	var nine_high := [c(5, 1), c(6, 2), c(7, 3), c(8, 0), c(9, 1)]
+	check_eq(Holdem.evaluate(run), Holdem.evaluate(nine_high), "the highest straight among seven cards")
+	return true
+
+
+func test_holdem_tiebreaks() -> bool:
+	var board := [c(13, 0), c(8, 1), c(5, 2), c(3, 3), c(2, 0)]
+	check_eq(Holdem.compare([c(14, 1), c(7, 2)], [c(12, 1), c(7, 3)], board), 1, "ace kicker beats queen")
+	check_eq(Holdem.compare([c(13, 1), c(4, 2)], [c(13, 2), c(9, 3)], board), -1, "same pair, better kicker wins")
+	check_eq(Holdem.compare([c(6, 1), c(4, 2)], [c(6, 2), c(4, 3)], board), 0, "identical straights split")
+	var royal_board := [c(10, 0), c(11, 0), c(12, 0), c(13, 0), c(14, 0)]
+	check_eq(Holdem.compare([c(2, 1), c(3, 1)], [c(9, 2), c(9, 3)], royal_board), 0, "board royal flush splits")
+	var full_a := [c(9, 0), c(9, 1), c(9, 2), c(4, 3), c(4, 0)]
+	var full_b := [c(8, 0), c(8, 1), c(8, 2), c(14, 3), c(14, 0)]
+	check(Holdem.evaluate(full_a) > Holdem.evaluate(full_b), "nines full beats eights full")
+	var two_trips := [c(9, 0), c(9, 1), c(9, 2), c(4, 3), c(4, 0), c(4, 1), c(2, 2)]
+	check_eq(Holdem.category_of(Holdem.evaluate(two_trips)), Holdem.Category.FULL_HOUSE, "two sets of trips make a full house")
+	return true
+
+
+func test_holdem_hand_names() -> bool:
+	check_eq(Holdem.hand_name([c(9, 0), c(9, 1)], []), "포켓 페어", "pocket pair name")
+	check_eq(Holdem.hand_name([c(14, 0), c(9, 1)], []), "하이카드", "preflop high card")
+	check_eq(Holdem.hand_name([c(14, 0), c(9, 1)], [c(14, 2), c(9, 3), c(2, 0)]), "투페어", "two pair on the flop")
+	return true
+
+
+func test_holdem_equity() -> bool:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var nuts := [c(14, 0), c(14, 1), c(14, 2)]
-	var junk := [c(2, 0), c(5, 1), c(9, 2)]
-	var nuts_eq := Poker3.estimate_equity(nuts, [], 400, rng)
-	var junk_eq := Poker3.estimate_equity(junk, [], 400, rng)
-	check(nuts_eq > 0.99, "trip aces almost always win (%.3f)" % nuts_eq)
-	check(junk_eq < 0.25, "9-high rarely wins (%.3f)" % junk_eq)
-	var with_known := Poker3.estimate_equity(junk, [c(14, 3)], 400, rng)
-	check(with_known <= junk_eq + 0.05, "seeing their ace does not help junk")
+	var aces := Holdem.estimate_equity([c(14, 0), c(14, 1)], [], 400, rng)
+	var junk := Holdem.estimate_equity([c(7, 0), c(2, 1)], [], 400, rng)
+	check(aces > 0.78 and aces < 0.92, "pocket aces win about 85%% preflop (%.3f)" % aces)
+	check(junk > 0.25 and junk < 0.42, "7-2 offsuit wins about 35%% preflop (%.3f)" % junk)
+	var nuts := Holdem.estimate_equity([c(14, 0), c(13, 0)], [c(12, 0), c(11, 0), c(10, 0)], 300, rng)
+	check(nuts > 0.999, "royal flush on the flop cannot lose (%.3f)" % nuts)
 	return true
 
 
@@ -225,6 +245,24 @@ func test_payout_split() -> bool:
 	return true
 
 
+
+func test_betting_carried_pot() -> bool:
+	var first := BettingRound.new(30, 20, 2)
+	first.apply(BettingRound.Action.RAISE, 4)
+	first.apply(BettingRound.Action.CALL)
+	check(first.finished, "first round finished")
+	var second := BettingRound.new(first.stacks[0], first.stacks[1], 0, 0, first.pot())
+	check_eq(second.pot(), 12, "second round starts with the first round's pot")
+	check(not second.finished, "second round is open")
+	second.apply(BettingRound.Action.RAISE, 3)
+	second.apply(BettingRound.Action.CALL)
+	var stacks := second.payout(1)
+	check_eq(stacks[0] + stacks[1], 50, "chips conserved across two rounds")
+	check_eq(stacks[1], 14 - 3 + 18, "opponent wins both rounds' chips")
+	return true
+
+
+
 func test_ai_plan_and_tells() -> bool:
 	var calc := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "test", 123)
 	check_eq(calc.make_plan(0.9), OpponentAI.Plan.STRONG, "strong hand plan")
@@ -266,82 +304,6 @@ func test_ai_decisions_are_legal() -> bool:
 	return true
 
 
-## Plays many full hands AI vs AI through BettingRound and checks no chips appear or vanish.
-func test_chip_conservation_simulation() -> bool:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2026
-	var a := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "a", 11)
-	var b := OpponentAI.new(OpponentAI.Personality.BLUFFER, "b", 22)
-	var stacks: Array[int] = [30, 24]
-	var total := 54
-	var hands := 0
-	var broken := false
-	while hands < 300 and stacks[0] > 0 and stacks[1] > 0:
-		hands += 1
-		var deck := Poker3.new_deck(rng)
-		var cards := [[deck[0], deck[1], deck[2]], [deck[3], deck[4], deck[5]]]
-		var equity := [
-			Poker3.estimate_equity(cards[0], [cards[1][0]], 60, rng),
-			Poker3.estimate_equity(cards[1], [cards[0][0]], 60, rng),
-		]
-		var brains := [a, b]
-		var plans := [a.make_plan(equity[0]), b.make_plan(equity[1])]
-		var br := BettingRound.new(stacks[0], stacks[1], 2, hands % 2)
-		var steps := 0
-		while not br.finished and steps < 20:
-			steps += 1
-			var seat := br.actor
-			var d: Dictionary = brains[seat].decide(plans[seat], equity[seat], br.to_call(seat), br.pot(), br.can_raise(seat), br.max_raise(seat), 0.5)
-			br.apply(d["action"], d["amount"])
-		if not br.finished:
-			broken = true
-			break
-		var winner := signi(Poker3.compare(cards[0], cards[1]))
-		var result := br.payout(0 if winner > 0 else (1 if winner < 0 else -1))
-		stacks = result
-		if stacks[0] + stacks[1] != total or stacks[0] < 0 or stacks[1] < 0:
-			broken = true
-			break
-	check(not broken, "every hand finishes and conserves chips")
-	check(hands > 0, "simulated %d hands" % hands)
-	return true
-
-
-func test_betting_carried_pot() -> bool:
-	var first := BettingRound.new(30, 20, 2)
-	first.apply(BettingRound.Action.RAISE, 4)
-	first.apply(BettingRound.Action.CALL)
-	check(first.finished, "first round finished")
-	var second := BettingRound.new(first.stacks[0], first.stacks[1], 0, 0, first.pot())
-	check_eq(second.pot(), 12, "second round starts with the first round's pot")
-	check(not second.finished, "second round is open")
-	second.apply(BettingRound.Action.RAISE, 3)
-	second.apply(BettingRound.Action.CALL)
-	var stacks := second.payout(1)
-	check_eq(stacks[0] + stacks[1], 50, "chips conserved across two rounds")
-	check_eq(stacks[1], 14 - 3 + 18, "opponent wins both rounds' chips")
-	return true
-
-
-func test_ai_exchange_and_replan() -> bool:
-	var ai := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "t", 77)
-	var pair := [c(9, 0), c(9, 1), c(3, 2)]
-	check_eq(ai.choose_exchange(pair, OpponentAI.Plan.MEDIUM), -1, "keeps a pair")
-	var junk := [c(13, 0), c(4, 1), c(9, 2)]
-	check_eq(ai.choose_exchange(junk, OpponentAI.Plan.WEAK), 1, "swaps the lowest hidden card")
-	var junk2 := [c(2, 0), c(12, 1), c(5, 2)]
-	check_eq(ai.choose_exchange(junk2, OpponentAI.Plan.WEAK), 2, "never swaps the face-up card")
-	check_eq(ai.choose_exchange(junk, OpponentAI.Plan.STRONG), -1, "strong plan stands pat")
-	var stands := 0
-	var bluffer := OpponentAI.new(OpponentAI.Personality.BLUFFER, "b", 78)
-	for i in 1000:
-		if bluffer.choose_exchange(junk, OpponentAI.Plan.BLUFF) == -1:
-			stands += 1
-	check(stands > 650 and stands < 850, "bluffer stands pat to fake strength about 75%% (%d/1000)" % stands)
-	check_eq(ai.replan(OpponentAI.Plan.BLUFF, 0.2, true), OpponentAI.Plan.BLUFF, "pat bluff keeps bluffing")
-	check_eq(ai.replan(OpponentAI.Plan.WEAK, 0.9, false), OpponentAI.Plan.STRONG, "improved hand becomes strong")
-	return true
-
 
 func test_ai_tilt() -> bool:
 	var calm := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "a", 5)
@@ -374,4 +336,94 @@ func test_tell_notebook() -> bool:
 	var lines := book.summary("goblin")
 	check_eq(lines.size(), 1, "one line per tell")
 	check(lines[0].contains("탁자 두드리기") and lines[0].contains("허세 2"), "summary text: " + lines[0])
+	return true
+
+
+func test_betting_blinds() -> bool:
+	var br := BettingRound.new(30, 20, 0)
+	br.post_blinds(0, 1, 2)
+	check_eq(br.pot(), 3, "blinds in the pot")
+	check_eq(br.actor, 0, "small blind acts first before the flop")
+	check_eq(br.to_call(0), 1, "small blind owes one more")
+	br.apply(BettingRound.Action.CALL)
+	check(not br.finished, "big blind still has the option")
+	check_eq(br.actor, 1, "big blind's turn")
+	check_eq(br.to_call(1), 0, "big blind can check")
+	br.apply(BettingRound.Action.CALL)
+	check(br.finished, "limp and check ends preflop")
+	check_eq(br.pot(), 4, "pot after limp")
+	var br2 := BettingRound.new(20, 30, 0)
+	br2.post_blinds(1, 1, 2)
+	check_eq(br2.actor, 1, "opponent on the button acts first")
+	br2.apply(BettingRound.Action.RAISE, 4)
+	check_eq(br2.to_call(0), 4, "big blind faces the raise")
+	br2.apply(BettingRound.Action.FOLD)
+	var stacks := br2.payout(-1)
+	check_eq(stacks, [18, 32], "big blind folds and loses the blind")
+	var short := BettingRound.new(1, 30, 0)
+	short.post_blinds(0, 1, 2)
+	check(short.finished, "a small blind that is all in cannot act")
+	check_eq(short.payout(0), [2, 29], "all-in blind wins only what was matched")
+	return true
+
+
+func test_ai_replan() -> bool:
+	var ai := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "t", 77)
+	check_eq(ai.replan(OpponentAI.Plan.WEAK, 0.9), OpponentAI.Plan.STRONG, "improved hand becomes strong")
+	var barrels := 0
+	for i in 1000:
+		if ai.replan(OpponentAI.Plan.BLUFF, 0.2) == OpponentAI.Plan.BLUFF:
+			barrels += 1
+	check(barrels > 700, "a bluff usually keeps barrelling on a weak hand (%d/1000)" % barrels)
+	return true
+
+
+## Plays many full heads-up hold'em hands AI vs AI and checks no chips appear or vanish.
+func test_holdem_hand_simulation() -> bool:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	var brains := [OpponentAI.new(OpponentAI.Personality.CALCULATOR, "a", 11), OpponentAI.new(OpponentAI.Personality.BLUFFER, "b", 22)]
+	var stacks: Array[int] = [30, 24]
+	var total := 54
+	var hands := 0
+	var broken := false
+	while hands < 120 and stacks[0] > 0 and stacks[1] > 0:
+		hands += 1
+		var button := hands % 2
+		var deck := Cards.new_deck(rng)
+		var holes := [[deck[0], deck[1]], [deck[2], deck[3]]]
+		var full_board := [deck[4], deck[5], deck[6], deck[7], deck[8]]
+		var br := BettingRound.new(stacks[0], stacks[1], 0)
+		br.post_blinds(button, 1, 2)
+		for street in 4:
+			if street > 0:
+				if br.folded >= 0 or br.stacks[0] == 0 or br.stacks[1] == 0:
+					break
+				br = BettingRound.new(br.stacks[0], br.stacks[1], 0, 1 - button, br.pot())
+			var board := full_board.slice(0, Holdem.BOARD_SIZE[street])
+			var steps := 0
+			while not br.finished and steps < 20:
+				steps += 1
+				var seat := br.actor
+				var eq := Holdem.estimate_equity(holes[seat], board, 40, rng)
+				var plan: int = brains[seat].make_plan(eq)
+				var d: Dictionary = brains[seat].decide(plan, eq, br.to_call(seat), br.pot(), br.can_raise(seat), br.max_raise(seat), 0.5)
+				br.apply(d["action"], d["amount"])
+			if not br.finished:
+				broken = true
+				break
+			if br.folded >= 0:
+				break
+		if broken:
+			break
+		var winner := -1
+		if br.folded < 0:
+			var result := Holdem.compare(holes[0], holes[1], full_board)
+			winner = 0 if result > 0 else (1 if result < 0 else -1)
+		stacks = br.payout(winner)
+		if stacks[0] + stacks[1] != total or stacks[0] < 0 or stacks[1] < 0:
+			broken = true
+			break
+	check(not broken, "every hold'em hand finishes and conserves chips")
+	check(hands > 5, "simulated %d hands" % hands)
 	return true

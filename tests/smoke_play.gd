@@ -73,8 +73,6 @@ func _initialize() -> void:
 				table._next_button.pressed.emit()
 			else:
 				break
-		elif table._exchange_row.visible and not table._keep_button.disabled:
-			table._keep_button.pressed.emit()
 		elif not table._all_in_button.disabled:
 			table._all_in_button.pressed.emit()
 		elif not table._call_button.disabled:
@@ -92,30 +90,27 @@ func _initialize() -> void:
 func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 	var table: Node = current_scene
 	var resolved := 0
-	var exchanges := 0
+	var max_board := 0
 	var guard := 0
 	while resolved < count and guard < 200:
 		guard += 1
 		await _wait_for_turn_or_result(table)
+		max_board = maxi(max_board, table.board.size())
 		if table._result_panel.visible:
 			resolved += 1
 			if not table._next_button.visible:
 				break
 			table._next_button.pressed.emit()
 			continue
-		if table._exchange_row.visible and not table._keep_button.disabled:
-			exchanges += 1
-			[table._swap1_button, table._swap2_button, table._keep_button][rng.randi_range(0, 2)].pressed.emit()
-			continue
 		var options: Array = []
-		for button in [table._fold_button, table._call_button, table._call_button, table._raise_button, table._all_in_button]:
+		for button in [table._fold_button, table._call_button, table._call_button, table._call_button, table._raise_button, table._all_in_button]:
 			if not button.disabled:
 				options.append(button)
 		if options.is_empty():
 			continue
 		options[rng.randi_range(0, options.size() - 1)].pressed.emit()
-	print("SMOKE exchanges done: %d" % exchanges)
-	_check(exchanges >= 1, "the exchange step happened")
+	print("SMOKE most board cards seen in a hand: %d" % max_board)
+	_check(max_board >= 3, "the dealer turned over the flop at least once")
 	return resolved
 
 
@@ -123,8 +118,6 @@ func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 func _wait_for_turn_or_result(table: Node) -> void:
 	for i in 200:
 		if table._result_panel.visible or not table._call_button.disabled:
-			return
-		if table._exchange_row.visible and not table._keep_button.disabled:
 			return
 		await create_timer(0.05).timeout
 	_check(false, "timed out waiting for the player's turn (10 s)")

@@ -37,14 +37,15 @@ func _initialize() -> void:
 	await create_timer(0.4).timeout
 	_shot("5_after_raise.png")
 
-	for i in 12:
+	var shot_board := false
+	for i in 30:
 		await _wait_turn(table)
 		if table._result_panel.visible:
 			break
-		if table._exchange_row.visible and not table._keep_button.disabled:
-			_shot("6_exchange.png")
-			table._swap1_button.pressed.emit()
-		elif not table._call_button.disabled:
+		if not shot_board and table.board.size() >= 3:
+			_shot("6_flop.png")
+			shot_board = true
+		if not table._call_button.disabled:
 			table._call_button.pressed.emit()
 	await create_timer(0.3).timeout
 	_shot("7_result.png")
@@ -54,8 +55,6 @@ func _initialize() -> void:
 func _wait_turn(table: Node) -> void:
 	for i in 300:
 		if table._result_panel.visible or not table._call_button.disabled:
-			return
-		if table._exchange_row.visible and not table._keep_button.disabled:
 			return
 		await create_timer(0.05).timeout
 

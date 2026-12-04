@@ -2,7 +2,7 @@ class_name BettingRound
 extends RefCounted
 ## One heads-up betting round (pure logic, no nodes).
 ## Seat 0 is the player, seat 1 the opponent. Antes are taken when the round is created.
-## Every game in the castle (poker, blackjack, liar's dice, odd-even) reuses this.
+## Every game in the castle (hold'em, blackjack, liar's dice, odd-even) reuses this.
 
 enum Action { FOLD, CALL, RAISE, ALL_IN }
 
@@ -21,7 +21,7 @@ var history: Array = []
 
 
 ## `carried_pot` brings in chips already in the middle from an earlier betting round of the
-## same hand (for example the bet before a card exchange). It counts toward pot() and payout().
+## same hand (for example the preflop bets when the flop round starts). It counts toward pot() and payout().
 func _init(player_stack: int, opponent_stack: int, ante: int, first_actor: int = 0, carried_pot: int = 0) -> void:
 	var ante0 := mini(ante, player_stack)
 	var ante1 := mini(ante, opponent_stack)
@@ -30,6 +30,17 @@ func _init(player_stack: int, opponent_stack: int, ante: int, first_actor: int =
 	actor = first_actor
 	if stacks[0] == 0 or stacks[1] == 0:
 		finished = true
+
+
+## Heads-up blinds: the small-blind seat (the button) posts `small`, the other seat posts `big`,
+## and the small blind acts first. Call right after creating the round with ante 0.
+func post_blinds(small_seat: int, small: int, big: int) -> void:
+	_pay(small_seat, small)
+	_pay(1 - small_seat, big)
+	actor = small_seat
+	acted = [false, false]
+	if stacks[small_seat] == 0 and committed[small_seat] <= committed[1 - small_seat]:
+		_finish()
 
 
 func pot() -> int:
