@@ -14,7 +14,9 @@ func _initialize() -> void:
 	var game: Node = root.get_node("Game")
 
 	change_scene_to_file("res://scenes/floor_2d.tscn")
-	await create_timer(1.0).timeout
+	await create_timer(0.8).timeout
+	_shot("0_floor_title.png")
+	await create_timer(2.0).timeout
 	_shot("1_floor.png")
 
 	game.enter_table("goblin", Vector2(400, 420))

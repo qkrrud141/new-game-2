@@ -1,0 +1,590 @@
+"""Draw the 2D floor's pixel art into assets/sprites/*.png.
+
+Every picture is drawn here from code and ASCII pixel maps (no third-party art), at 1 pixel =
+1 game pixel; the game shows them 4x larger with nearest-neighbour filtering.
+Re-run after changing a drawing:  python3 tools/make_sprites.py
+"""
+import random
+from pathlib import Path
+
+from PIL import Image
+
+OUT = Path(__file__).resolve().parent.parent / "assets" / "sprites"
+W, H = 320, 180  # floor background, shown at 4x = 1280x720
+rng = random.Random(7)
+
+
+def hexc(value, alpha=255):
+    value = value.lstrip("#")
+    return (int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16), alpha)
+
+
+def shade(color, amount):
+    r, g, b, a = color
+    f = 1.0 + amount
+    return (max(0, min(255, int(r * f))), max(0, min(255, int(g * f))), max(0, min(255, int(b * f))), a)
+
+
+def ascii_sprite(rows, palette):
+    width = max(len(r) for r in rows)
+    img = Image.new("RGBA", (width, len(rows)), (0, 0, 0, 0))
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch in palette:
+                img.putpixel((x, y), palette[ch])
+    return img
+
+
+def save(img, name):
+    OUT.mkdir(parents=True, exist_ok=True)
+    img.save(OUT / f"{name}.png")
+
+
+# ------------------------------------------------------------------ palette
+
+OUTLINE = hexc("1b1420")
+STONE = [hexc("3b3340"), hexc("40374a"), hexc("362f3c"), hexc("3e3646")]
+MORTAR = hexc("231d28")
+BRICK = [hexc("5c4646"), hexc("54403f"), hexc("634c4a"), hexc("4d3a3a")]
+BRICK_MORTAR = hexc("2a1f24")
+WALL_TOP = hexc("2b2229")
+CARPET = hexc("7a1f26")
+CARPET_DARK = hexc("5a151b")
+GOLD = hexc("d6a447")
+GOLD_DARK = hexc("9c7130")
+RUG = hexc("3d2a4c")
+RUG_DARK = hexc("2c1f38")
+WOOD = hexc("6b4a2f")
+WOOD_DARK = hexc("4a3220")
+WOOD_LIGHT = hexc("8c6642")
+FELT = hexc("1f5a3c")
+FELT_DARK = hexc("17432d")
+FELT_LIGHT = hexc("2a7050")
+IRON = hexc("4a4a55")
+
+
+def put(img, x, y, color):
+    if 0 <= x < img.width and 0 <= y < img.height:
+        img.putpixel((x, y), color)
+
+
+def rect(img, x0, y0, x1, y1, color):
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            put(img, x, y, color)
+
+
+def darken_rect(img, x0, y0, x1, y1, amount):
+    for y in range(max(0, y0), min(img.height, y1)):
+        for x in range(max(0, x0), min(img.width, x1)):
+            img.putpixel((x, y), shade(img.getpixel((x, y)), amount))
+
+
+# ------------------------------------------------------------------ background
+
+FLOOR = (16, 32, 304, 164)  # x0, y0, x1, y1
+DOOR = (144, 176)            # door gap in the bottom wall
+STAIRS = (264, 296)          # stair opening in the top wall
+CARPET_X = (148, 172)
+TABLES = [(96, 92), (224, 92)]
+
+
+def stone_floor(img):
+    x0, y0, x1, y1 = FLOOR
+    for ty in range(y0, y1, 16):
+        offset = 8 if ((ty - y0) // 16) % 2 else 0
+        for tx in range(x0 - offset, x1, 16):
+            base = rng.choice(STONE)
+            for y in range(ty, min(ty + 16, y1)):
+                for x in range(max(tx, x0), min(tx + 16, x1)):
+                    c = base
+                    n = rng.random()
+                    if n < 0.06:
+                        c = shade(base, -0.12)
+                    elif n < 0.1:
+                        c = shade(base, 0.1)
+                    if y == ty or x == tx:
+                        c = MORTAR
+                    elif y == ty + 1 or x == tx + 1:
+                        c = shade(base, 0.12)
+                    put(img, x, y, c)
+            if rng.random() < 0.18:  # a crack
+                cx, cy = tx + rng.randint(4, 11), ty + rng.randint(4, 11)
+                for _ in range(rng.randint(3, 6)):
+                    put(img, cx, cy, shade(base, -0.35))
+                    cx += rng.choice((-1, 0, 1))
+                    cy += 1
+            if rng.random() < 0.12:  # moss
+                for _ in range(rng.randint(3, 7)):
+                    put(img, tx + rng.randint(2, 13), ty + rng.randint(2, 13), hexc("3f5a3a"))
+
+
+def brick_wall(img, x0, y0, x1, y1, dark=0.0):
+    for row, by in enumerate(range(y0, y1, 6)):
+        offset = 0 if row % 2 == 0 else 6
+        for bx in range(x0 - offset, x1, 12):
+            base = shade(rng.choice(BRICK), dark)
+            for y in range(by, min(by + 6, y1)):
+                for x in range(max(bx, x0), min(bx + 12, x1)):
+                    c = base
+                    if y == by or x == bx:
+                        c = BRICK_MORTAR
+                    elif y == by + 1:
+                        c = shade(base, 0.15)
+                    elif y == by + 5:
+                        c = shade(base, -0.15)
+                    elif rng.random() < 0.05:
+                        c = shade(base, -0.1)
+                    put(img, x, y, c)
+
+
+def carpet(img):
+    cx0, cx1 = CARPET_X
+    for y in range(40, 164):
+        for x in range(cx0, cx1):
+            c = CARPET
+            if x in (cx0, cx1 - 1):
+                c = CARPET_DARK
+            elif x in (cx0 + 1, cx1 - 2):
+                c = GOLD
+            elif (y + (x - cx0)) % 8 == 0 or (y - (x - cx0)) % 8 == 0:
+                c = shade(CARPET, 0.18)
+            put(img, x, y, c)
+    for x in range(cx0, cx1):  # fringe at the top
+        if x % 2 == 0:
+            put(img, x, 39, GOLD_DARK)
+
+
+def rug(img, cx, cy):
+    x0, y0, x1, y1 = cx - 38, cy - 24, cx + 38, cy + 26
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            edge = min(x - x0, x1 - 1 - x, y - y0, y1 - 1 - y)
+            if edge == 0:
+                c = RUG_DARK
+            elif edge == 2:
+                c = GOLD_DARK
+            elif edge < 4:
+                c = RUG_DARK
+            else:
+                dx, dy = abs(x - cx), abs(y - cy)
+                c = RUG
+                if (dx + dy) % 10 == 0:
+                    c = shade(GOLD_DARK, -0.2)
+            put(img, x, y, c)
+    for x in range(x0, x1, 2):  # tassels
+        put(img, x, y0 - 1, GOLD_DARK)
+        put(img, x, y1, GOLD_DARK)
+
+
+def banner(img, x0, y0):
+    rows = [
+        "KKKKKKKKKKKKKKKKKKKKKKKK",
+        "KrrrrrrrrrrrrrrrrrrrrrrK",
+        "KrRRRRRRRRRRRRRRRRRRRRrK",
+        "KrRRRRRRRRRRRRRRRRRRRRrK",
+        "KrRRgRRRRRRRRRRRRRRgRRrK",
+        "KrRRRgRRRRRRRRRRRRgRRRrK",
+        "KrRRRRggRRRRRRRRggRRRRrK",
+        "KrRRRRRgggggggggRRRRRRrK",
+        "KrRRRRRgwwgggwwgRRRRRRrK",
+        "KrRRRRRgwKgggwKgRRRRRRrK",
+        "KrRRRRRgggggggggRRRRRRrK",
+        "KrRRRRRRggggggggRRRRRRrK",
+        "KrRRRRRRRgKgKgRRRRRRRRrK",
+        "KrRRRRRRRRggggRRRRRRRRrK",
+        "KrRRRRRRRRRRRRRRRRRRRRrK",
+        "KrRRRRRRRRRRRRRRRRRRRRrK",
+        "KrRRRRRRRRRRRRRRRRRRRRrK",
+        "KrRRRRRRRRRRRRRRRRRRRRrK",
+        "KrRRRRRRRRRRRRRRRRRRRRrK",
+        "KrRRRRRRRRRRRRRRRRRRRRrK",
+        ".KrRRRRRRRRRRRRRRRRRRrK.",
+        "..KrRRRRRRRRRRRRRRRRrK..",
+        "...KrRRRRRRRRRRRRRRrK...",
+        "....KrRRRRRRRRRRRRrK....",
+        ".....KKKKKKKKKKKKKK.....",
+    ]
+    pal = {"K": OUTLINE, "r": hexc("5a151b"), "R": hexc("8c2129"), "g": GOLD, "w": hexc("f0e6c8")}
+    sprite = ascii_sprite(rows, pal)
+    img.alpha_composite(sprite, (x0, y0))
+
+
+def stairs(img):
+    sx0, sx1 = STAIRS
+    rect(img, sx0, 2, sx1, 32, hexc("0e0a10"))
+    for i, y in enumerate(range(26, 4, -5)):
+        width_cut = i * 2
+        rect(img, sx0 + 2 + width_cut, y, sx1 - 2 - width_cut, y + 3, shade(STONE[0], 0.05 - i * 0.08))
+        rect(img, sx0 + 2 + width_cut, y, sx1 - 2 - width_cut, y + 1, shade(STONE[0], 0.25 - i * 0.08))
+    for y in range(2, 32):  # arch frame
+        put(img, sx0, y, OUTLINE)
+        put(img, sx0 + 1, y, shade(BRICK[0], 0.3))
+        put(img, sx1 - 1, y, OUTLINE)
+        put(img, sx1 - 2, y, shade(BRICK[0], 0.3))
+    rect(img, sx0, 0, sx1, 2, shade(BRICK[0], 0.3))
+
+
+def door(img):
+    dx0, dx1 = DOOR
+    rect(img, dx0, 164, dx1, 180, WOOD_DARK)
+    for x in range(dx0 + 2, dx1 - 2):
+        for y in range(166, 180):
+            c = WOOD if (x - dx0) % 5 else WOOD_DARK
+            put(img, x, y, c)
+    rect(img, dx0 + 15, 166, dx0 + 17, 180, OUTLINE)
+    put(img, dx0 + 13, 172, GOLD)
+    put(img, dx0 + 18, 172, GOLD)
+    for x in range(dx0, dx1):
+        put(img, x, 164, OUTLINE)
+
+
+def chains(img, x, y):
+    for i in range(0, 20, 3):
+        put(img, x, y + i, IRON)
+        put(img, x + 1, y + i + 1, shade(IRON, 0.3))
+        put(img, x, y + i + 2, shade(IRON, -0.3))
+
+
+def background():
+    img = Image.new("RGBA", (W, H), hexc("120d14"))
+    stone_floor(img)
+    brick_wall(img, 0, 0, W, 32)
+    rect(img, 0, 0, W, 3, WALL_TOP)
+    rect(img, 0, 30, W, 32, shade(BRICK_MORTAR, -0.2))
+    brick_wall(img, 0, 32, 16, 164, dark=-0.3)
+    brick_wall(img, 304, 32, 320, 164, dark=-0.3)
+    rect(img, 15, 32, 16, 164, OUTLINE)
+    rect(img, 304, 32, 305, 164, OUTLINE)
+    brick_wall(img, 0, 164, W, 180, dark=-0.35)
+    for x in range(W):
+        put(img, x, 164, OUTLINE)
+    # Shadows the walls cast on the floor.
+    for i, amount in enumerate((-0.45, -0.35, -0.25, -0.15, -0.08)):
+        darken_rect(img, 16, 32 + i, 304, 33 + i, amount)
+        darken_rect(img, 16 + i, 32, 17 + i, 164, amount * 0.8)
+        darken_rect(img, 303 - i, 32, 304 - i, 164, amount * 0.8)
+    carpet(img)
+    for cx, cy in TABLES:
+        rug(img, cx, cy)
+    stairs(img)
+    door(img)
+    banner(img, 148, 3)
+    chains(img, 40, 6)
+    chains(img, 46, 8)
+    chains(img, 212, 6)
+    save(img, "floor1_bg")
+
+
+# ------------------------------------------------------------------ characters
+
+PLAYER_PAL = {
+    "K": OUTLINE, "H": hexc("6b4430"), "h": hexc("4d2f21"), "F": hexc("e6b98f"), "f": hexc("c4946e"),
+    "E": OUTLINE, "S": hexc("c23b3b"), "C": hexc("3f4f75"), "c": hexc("2c3656"), "G": GOLD,
+    "P": hexc("3a2f2a"), "B": hexc("2a1f1a"),
+}
+
+PLAYER_DOWN = [
+    "....KKKK....",
+    "...KHHHHK...",
+    "..KHHHHHHK..",
+    "..KHhFFhHK..",
+    "..KhEFFEhK..",
+    "..KhFFFFhK..",
+    "...KSSSSK...",
+    "..KCSSSSCK..",
+    ".KCCCSSCCCK.",
+    ".KCcCGGCcCK.",
+    ".KCcCCCCcCK.",
+    ".KKcCCCCcKK.",
+    "..KCCCCCCK..",
+    "..KPPKKPPK..",
+    "..KBBK.KBBK.",
+    "..KKK..KKK..",
+]
+PLAYER_DOWN_STEP = PLAYER_DOWN[:13] + [
+    "..KPPK.KPPK.",
+    ".KBBK..KBBK.",
+    ".KKK....KKK.",
+]
+PLAYER_UP = [
+    "....KKKK....",
+    "...KHHHHK...",
+    "..KHHHHHHK..",
+    "..KHHhhHHK..",
+    "..KHhhhhHK..",
+    "..KhHHHHhK..",
+    "...KSSSSK...",
+    "..KCCCCCCK..",
+    ".KCCCCCCCCK.",
+    ".KCcCCCCcCK.",
+    ".KCcCCCCcCK.",
+    ".KKcCCCCcKK.",
+    "..KCCCCCCK..",
+    "..KPPKKPPK..",
+    "..KBBK.KBBK.",
+    "..KKK..KKK..",
+]
+PLAYER_UP_STEP = PLAYER_UP[:13] + PLAYER_DOWN_STEP[13:]
+PLAYER_SIDE = [
+    "...KKKK.....",
+    "..KHHHHK....",
+    ".KHHHHHHK...",
+    ".KHHhFFFK...",
+    ".KHhFFEFK...",
+    ".KHhFFFFK...",
+    "..KhSSSK....",
+    "..KCSSSCK...",
+    ".KCCCCCCK...",
+    ".KCcCCGCK...",
+    ".KCcCCCCK...",
+    ".KCcCCCCK...",
+    "..KCCCCCK...",
+    "..KPPPPK....",
+    "..KBBKBBK...",
+    "..KKK.KKK...",
+]
+PLAYER_SIDE_STEP = PLAYER_SIDE[:13] + [
+    "..KPPKPPK...",
+    ".KBBK.KBBK..",
+    ".KKK...KKK..",
+]
+
+GOBLIN_PAL = {
+    "K": OUTLINE, "g": hexc("4f8a3a"), "G": hexc("6fae4c"), "l": hexc("8fcb66"), "Y": hexc("f2d45c"),
+    "O": GOLD, "M": hexc("3a1f1f"), "V": hexc("5b3a7a"), "v": hexc("432a5c"), "W": hexc("efe6cf"),
+}
+GOBLIN = [
+    "K..............K",
+    "KgK..........KgK",
+    ".KgK..KKKK..KgK.",
+    ".KggKKGGGGKKggK.",
+    "..KggGGlGGGGggK.",
+    "...KGGGGGGGGGK..",
+    "...KGYKGGOOOGK..",
+    "...KGGGGGOYKOK..",
+    "...KGGGGGOOOGK..",
+    "....KGGMMMGGK...",
+    "....KGGWMWGGK...",
+    ".....KKGGGKK....",
+    "....KVVKKKVVK...",
+    "...KGVvVVVvVGK..",
+    "...KGVVVOVVVGK..",
+    "...KKVvVVVvVKK..",
+    "....KVVVOVVVK...",
+    "....KKKKKKKKK...",
+]
+GOBLIN_BLINK = GOBLIN[:6] + ["...KGKKGGOOOGK.."] + GOBLIN[7:]
+
+RAT_PAL = {
+    "K": OUTLINE, "a": hexc("7d757f"), "A": hexc("9a929c"), "l": hexc("b8b0ba"), "p": hexc("d98a9a"),
+    "E": hexc("e04848"), "R": hexc("b8302e"), "r": hexc("86201f"), "W": hexc("efe6cf"), "N": hexc("2a2028"),
+}
+RAT = [
+    "..KKK......KKK..",
+    ".KpppK....KpppK.",
+    ".KpaaKKKKKKaapK.",
+    "..KaAAAAAAAAaK..",
+    "..KAAAlAAAAAAK..",
+    ".KAAAEKAAEKAAAK.",
+    ".KAAAAAAAAAAAAK.",
+    "..KAAAAlllAAAK..",
+    "K.KAAAlpplAAK..K",
+    ".KKKAAlNNlAKKK..",
+    "K..KKAAWWAAK...K",
+    "....KRRRRRRK....",
+    "...KRrRRRRrRK...",
+    "...KAKRRRRKAK...",
+    "...KAAKRRKAAK...",
+    "...KAAAAAAAAK...",
+    "....KAAAAAAK....",
+    "....KKKKKKKK....",
+]
+RAT_BLINK = RAT[:5] + [".KAAAKKAAKKAAAK."] + RAT[6:]
+
+DEALER_PAL = {
+    "K": OUTLINE, "b": hexc("cfc6ad"), "B": hexc("ebe3cc"), "E": hexc("120c10"), "V": hexc("2f9a5a"),
+    "v": hexc("216b40"), "S": hexc("f2efe6"), "D": hexc("1b1714"), "d": hexc("2e2724"), "R": hexc("c23b3b"),
+}
+DEALER = [
+    "...KKKKKK...",
+    "..KVVVVVVK..",
+    ".KvVVVVVVVK.",
+    "..KBBBBBBK..",
+    "..KBEBBEBK..",
+    "..KBEBBEBK..",
+    "..KbBBBBbK..",
+    "...KBKBKK...",
+    "....KbbK....",
+    "..KDDRRDDK..",
+    ".KDDdSSdDDK.",
+    ".KDdDSSDdDK.",
+    ".KBKDSSDKBK.",
+    "..K.KDDK.K..",
+    "....KddK....",
+    "....KKKK....",
+]
+
+TABLE_ROWS = None
+
+
+def table_sprite():
+    w, h = 60, 38
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    # Shadow, legs, rim, felt.
+    rect(img, 4, h - 4, w - 4, h - 1, (0, 0, 0, 90))
+    for lx in (8, w - 10):
+        rect(img, lx, h - 10, lx + 3, h - 2, WOOD_DARK)
+    rect(img, 1, 3, w - 1, h - 9, WOOD)
+    rect(img, 1, h - 11, w - 1, h - 9, WOOD_DARK)
+    rect(img, 1, 3, w - 1, 5, WOOD_LIGHT)
+    rect(img, 5, 6, w - 5, h - 13, FELT)
+    rect(img, 5, 6, w - 5, 7, FELT_DARK)
+    for x in range(6, w - 6, 4):
+        put(img, x, 12, FELT_LIGHT)
+    # outline
+    for x in range(1, w - 1):
+        put(img, x, 2, OUTLINE)
+        put(img, x, h - 9, OUTLINE)
+    for y in range(2, h - 8):
+        put(img, 0, y, OUTLINE)
+        put(img, w - 1, y, OUTLINE)
+    # cards on the felt
+    for cx in (22, 27, 32):
+        rect(img, cx, 14, cx + 4, 20, hexc("f2efe6"))
+        put(img, cx + 1, 16, hexc("c23b3b") if cx == 27 else OUTLINE)
+    # chip stacks
+    for (sx, sy, col) in ((12, 18, hexc("e2553a")), (15, 16, GOLD), (44, 17, hexc("4a7fd0")), (41, 19, hexc("e2553a"))):
+        rect(img, sx, sy, sx + 3, sy + 3, col)
+        put(img, sx + 1, sy, shade(col, 0.4))
+    return img
+
+
+TORCH_BRACKET = [
+    "..KKKK..",
+    ".KIIIIK.",
+    ".KIiiIK.",
+    "..KIIK..",
+    "..KWWK..",
+    "..KWWK..",
+    "..KWwK..",
+    "...KK...",
+]
+FLAME_A = [
+    "...O....",
+    "..OYO...",
+    "..OYYO..",
+    ".OYWYO..",
+    ".OYWWYO.",
+    "..OYYO..",
+]
+FLAME_B = [
+    "....O...",
+    "...OYO..",
+    "..OYYO..",
+    "..OYWYO.",
+    ".OYWWYO.",
+    "..OYYO..",
+]
+TORCH_PAL = {"K": OUTLINE, "I": IRON, "i": shade(IRON, 0.4), "W": WOOD, "w": WOOD_DARK,
+             "O": hexc("e0602a"), "Y": hexc("f7b13c"), "W2": hexc("fff3c4")}
+
+BARREL = [
+    "...KKKKKKKK...",
+    "..KwWWWWWWwK..",
+    ".KwWWLWWLWWwK.",
+    ".KIIIIIIIIIIK.",
+    "KwWWWLWWLWWWwK",
+    "KwWWWLWWLWWWwK",
+    "KwWWWLWWLWWWwK",
+    "KIIIIIIIIIIIIK",
+    "KwWWWLWWLWWWwK",
+    "KwWWWLWWLWWWwK",
+    ".KIIIIIIIIIIK.",
+    ".KwWWLWWLWWwK.",
+    "..KwWWWWWWwK..",
+    "...KKKKKKKK...",
+]
+CRATE = [
+    "KKKKKKKKKKKKKKKK",
+    "KLLLLLLLLLLLLLLK",
+    "KLwWWWWWWWWWWwLK",
+    "KLWLwWWWWWWwLWLK",
+    "KLWWLwWWWWwLWWLK",
+    "KLWWWLwWWwLWWWLK",
+    "KLWWWWLwwLWWWWLK",
+    "KLWWWWWLLWWWWWLK",
+    "KLWWWWWLLWWWWWLK",
+    "KLWWWWLwwLWWWWLK",
+    "KLWWWLwWWwLWWWLK",
+    "KLWWLwWWWWwLWWLK",
+    "KLWLwWWWWWWwLWLK",
+    "KLwWWWWWWWWWWwLK",
+    "KLLLLLLLLLLLLLLK",
+    "KKKKKKKKKKKKKKKK",
+]
+BONES = [
+    ".KK.......KK..",
+    "KBBK.....KBBK.",
+    ".KBBKKKKKBBK..",
+    "..KBBBBBBBK...",
+    ".KBBKKKKKBBK..",
+    "KBBK.....KBBK.",
+    ".KK.......KK..",
+]
+SKULL = [
+    "..KKKKK..",
+    ".KBBBBBK.",
+    "KBBBBBBBK",
+    "KBKKBKKBK",
+    "KBKKBKKBK",
+    "KBBBKBBBK",
+    ".KBKBKBK.",
+    "..KKKKK..",
+]
+PROP_PAL = {"K": OUTLINE, "W": WOOD, "w": WOOD_DARK, "L": WOOD_LIGHT, "I": IRON, "B": hexc("e6dec7")}
+
+
+def chip_icon():
+    return ascii_sprite([
+        "..KKKK..",
+        ".KRWRWK.",
+        "KRRRRRRK",
+        "KWRWWRWK",
+        "KWRWWRWK",
+        "KRRRRRRK",
+        ".KRWRWK.",
+        "..KKKK..",
+    ], {"K": OUTLINE, "R": hexc("e2553a"), "W": hexc("f2efe6")})
+
+
+def main():
+    background()
+    save(ascii_sprite(PLAYER_DOWN, PLAYER_PAL), "player_down_0")
+    save(ascii_sprite(PLAYER_DOWN_STEP, PLAYER_PAL), "player_down_1")
+    save(ascii_sprite(PLAYER_UP, PLAYER_PAL), "player_up_0")
+    save(ascii_sprite(PLAYER_UP_STEP, PLAYER_PAL), "player_up_1")
+    save(ascii_sprite(PLAYER_SIDE, PLAYER_PAL), "player_side_0")
+    save(ascii_sprite(PLAYER_SIDE_STEP, PLAYER_PAL), "player_side_1")
+    save(ascii_sprite(GOBLIN, GOBLIN_PAL), "goblin_0")
+    save(ascii_sprite(GOBLIN_BLINK, GOBLIN_PAL), "goblin_1")
+    save(ascii_sprite(RAT, RAT_PAL), "rat_0")
+    save(ascii_sprite(RAT_BLINK, RAT_PAL), "rat_1")
+    save(ascii_sprite(DEALER, DEALER_PAL), "dealer")
+    save(table_sprite(), "table")
+    torch_pal = dict(TORCH_PAL)
+    torch_pal["W"] = WOOD
+    save(ascii_sprite(TORCH_BRACKET, torch_pal), "torch")
+    flame_pal = {"O": hexc("e0602a"), "Y": hexc("f7b13c"), "W": hexc("fff3c4")}
+    save(ascii_sprite(FLAME_A, flame_pal), "flame_0")
+    save(ascii_sprite(FLAME_B, flame_pal), "flame_1")
+    save(ascii_sprite(BARREL, PROP_PAL), "barrel")
+    save(ascii_sprite(CRATE, PROP_PAL), "crate")
+    save(ascii_sprite(BONES, PROP_PAL), "bones")
+    save(ascii_sprite(SKULL, PROP_PAL), "skull")
+    save(chip_icon(), "chip_icon")
+    print("wrote", sorted(p.name for p in OUT.glob("*.png")))
+
+
+if __name__ == "__main__":
+    main()

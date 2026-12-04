@@ -1,33 +1,47 @@
 extends Node2D
-## Castle floor 1 (prototype), seen from above in 2D.
-## Walk with WASD or arrow keys, press E next to a table to sit down (switches to the 3D table).
-## Placeholder art: everything is drawn with shapes until real sprites exist.
+## Castle floor 1, seen from above in pixel art.
+## Walk with WASD / arrow keys or tap where to go; tap a table (or stand next to it and press E)
+## to sit down, which switches to the 3D table. Beat both tables to open the stairs.
+## The world is drawn at 1 game pixel = 4 screen pixels (320x180 -> 1280x720).
+## Art comes from tools/make_sprites.py; lighting is a dark CanvasModulate plus point lights.
 
-const ROOM := Rect2(80, 100, 1120, 560)
-const WALL := 24.0
-const PLAYER_SPEED := 260.0
-const PLAYER_RADIUS := 14.0
-const TABLE_SIZE := Vector2(150, 90)
-const SIT_DISTANCE := 125.0
-const STAIRS := Rect2(1080, 124, 96, 72)
-const START_POSITION := Vector2(640, 600)
-
-const COLOR_BG := Color("14110f")
-const COLOR_FLOOR := Color("2b2420")
-const COLOR_FLOOR_LINE := Color("332b26")
-const COLOR_WALL := Color("4a4038")
-const COLOR_FELT := Color("1f3a2e")
-const COLOR_WOOD := Color("6b4a2f")
-const COLOR_BRASS := Color("d4a24c")
-
-var tables := {
-	"goblin": Vector2(400, 330),
-	"rat": Vector2(880, 330),
+const PX := 4.0
+const ROOM := Rect2(16, 34, 288, 128)
+const PLAYER_SPEED := 68.0
+const PLAYER_RADIUS := 4.0
+const SIT_DISTANCE := 34.0
+const STAIRS := Rect2(264, 34, 32, 14)
+const START_POSITION := Vector2(160, 150)
+const TORCH_X := [72, 120, 200, 248]
+const TABLES := {
+	"goblin": Vector2(96, 92),
+	"rat": Vector2(224, 92),
 }
+const MONSTER_SPRITES := {"goblin": "goblin", "rat": "rat"}
+
+const COLOR_TEXT := Color("ede6d8")
+const COLOR_MUTED := Color("a89f8e")
+const COLOR_BRASS := Color("d4a24c")
+const COLOR_GOLD := Color("f0c66e")
+const COLOR_PANEL := Color(0.08, 0.067, 0.06, 0.88)
+const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
+const SPRITES := "res://assets/sprites/"
 
 var player: CharacterBody2D
 var near_table := ""
 var on_stairs := false
+
+var _world: Node2D
+var _player_sprite: Sprite2D
+var _player_frames := {}
+var _facing := "down"
+var _anim_time := 0.0
+var _torch_lights: Array[PointLight2D] = []
+var _torch_flames: Array[Sprite2D] = []
+var _stairs_light: PointLight2D
+var _monsters := {}
+var _flame_textures: Array[Texture2D] = []
+var _time := 0.0
 
 # Tap / click to move (phones have no keyboard).
 var _has_target := false
@@ -37,42 +51,61 @@ var _stuck_time := 0.0
 
 var _floor_label: Label
 var _status_label: Label
+var _prompt_panel: PanelContainer
 var _prompt_label: Label
+var _hint_label: Label
 var _message_label: Label
 var _message_timer := 0.0
 
 
 func _ready() -> void:
+	_world = Node2D.new()
+	_world.scale = Vector2(PX, PX)
+	_world.y_sort_enabled = true
+	_world.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(_world)
+
+	var background := Sprite2D.new()
+	background.texture = _tex("floor1_bg")
+	background.centered = false
+	background.z_index = -10
+	_world.add_child(background)
+
+	var darkness := CanvasModulate.new()
+	darkness.color = Color(0.3, 0.27, 0.38)
+	add_child(darkness)
+
+	_flame_textures = [_tex("flame_0"), _tex("flame_1")]
 	_build_walls()
+	_build_torches()
 	_build_tables()
+	_build_props()
 	_build_player()
+	_build_dust()
 	_build_hud()
+	_update_stairs()
 	if Game.last_message != "":
 		_show_message(Game.last_message)
 		Game.last_message = ""
-	else:
-		_show_message("마왕성 1층 · 지하 감옥. 테이블을 탭하거나, 다가가서 E를 눌러 앉으세요.")
-	queue_redraw()
+	_show_floor_title()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	var tapped: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
 	if not tapped:
 		return
-	# Event position converted to this node's space (works with screen stretching and touch).
-	var at: Vector2 = (make_input_local(event) as InputEventMouseButton).position
+	# Event position converted to world pixels (works with screen stretching and touch).
+	var at: Vector2 = (_world.make_input_local(event) as InputEventMouseButton).position
 	_sit_after_walk = ""
-	for id in tables:
-		var center: Vector2 = tables[id]
-		var hit := Rect2(center - TABLE_SIZE * 0.5, TABLE_SIZE).grow(40)
-		if hit.has_point(at):
+	for id in TABLES:
+		if _table_hit_rect(id).has_point(at):
 			# Walk to the near side of the table, then sit down.
-			_target = center + Vector2(0, TABLE_SIZE.y * 0.5 + 40)
+			_target = _sit_spot(id)
 			_sit_after_walk = id
 			_has_target = true
 			_stuck_time = 0.0
 			return
-	_target = Vector2(clampf(at.x, ROOM.position.x + 20, ROOM.end.x - 20), clampf(at.y, ROOM.position.y + 20, ROOM.end.y - 20))
+	_target = Vector2(clampf(at.x, ROOM.position.x + 6, ROOM.end.x - 6), clampf(at.y, ROOM.position.y + 4, ROOM.end.y - 4))
 	_has_target = true
 	_stuck_time = 0.0
 
@@ -84,30 +117,32 @@ func _physics_process(delta: float) -> void:
 		_sit_after_walk = ""
 	elif _has_target:
 		var to_target := _target - player.position
-		if to_target.length() < 8.0:
+		if to_target.length() < 2.0:
 			_has_target = false
 		else:
 			direction = to_target.normalized()
-	player.velocity = direction * PLAYER_SPEED
+	# Velocity is in screen space, and the world is drawn PX times larger.
+	player.velocity = direction * PLAYER_SPEED * PX
 	var before := player.position
 	player.move_and_slide()
-	if _has_target and player.position.distance_to(before) < 0.5:
+	_animate_player(direction, delta)
+	if _has_target and player.position.distance_to(before) < 0.1:
 		_stuck_time += delta
 		if _stuck_time > 0.4:
 			_has_target = false
 	if not _has_target and _sit_after_walk != "":
 		var id := _sit_after_walk
 		_sit_after_walk = ""
-		if player.position.distance_to(tables[id]) < SIT_DISTANCE:
+		if player.position.distance_to(_sit_spot(id)) < SIT_DISTANCE:
 			near_table = id
 			_interact()
 			return
 
 	near_table = ""
-	for id in tables:
-		if player.position.distance_to(tables[id]) < SIT_DISTANCE:
+	for id in TABLES:
+		if player.position.distance_to(_sit_spot(id)) < SIT_DISTANCE:
 			near_table = id
-	on_stairs = STAIRS.grow(20).has_point(player.position)
+	on_stairs = STAIRS.grow(6).has_point(player.position)
 	_update_prompt()
 
 	if Input.is_action_just_pressed("interact"):
@@ -116,136 +151,340 @@ func _physics_process(delta: float) -> void:
 	if _message_timer > 0.0:
 		_message_timer -= delta
 		if _message_timer <= 0.0:
-			_message_label.text = ""
+			var fade := create_tween()
+			fade.tween_property(_message_label, "modulate:a", 0.0, 0.4)
 
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, Vector2(1280, 720)), COLOR_BG)
-	draw_rect(ROOM, COLOR_FLOOR)
-	var tile := 56.0
-	var x := ROOM.position.x
-	while x < ROOM.end.x:
-		draw_line(Vector2(x, ROOM.position.y), Vector2(x, ROOM.end.y), COLOR_FLOOR_LINE, 1.0)
-		x += tile
-	var y := ROOM.position.y
-	while y < ROOM.end.y:
-		draw_line(Vector2(ROOM.position.x, y), Vector2(ROOM.end.x, y), COLOR_FLOOR_LINE, 1.0)
-		y += tile
-	draw_rect(ROOM.grow(WALL * 0.5), COLOR_WALL, false, WALL)
+func _process(delta: float) -> void:
+	_time += delta
+	# Torches flicker: light energy wobbles and the flame swaps frames.
+	for i in _torch_lights.size():
+		var wobble := sin(_time * 9.0 + i * 1.7) * 0.08 + sin(_time * 23.0 + i) * 0.05
+		_torch_lights[i].energy = 1.15 + wobble
+		_torch_flames[i].texture = _flame_textures[int(_time * 6.0 + i) % 2]
+	if _stairs_light and _stairs_light.visible:
+		_stairs_light.energy = 0.9 + sin(_time * 3.0) * 0.25
+	if _prompt_panel.visible:
+		_prompt_panel.position.y += sin(_time * 4.0) * 0.15
 
-	# Stairs to floor 2.
-	var stairs_color := COLOR_BRASS if Game.all_defeated() else Color("5c5047")
-	for i in 4:
-		var step := Rect2(STAIRS.position + Vector2(0, i * 18), Vector2(STAIRS.size.x - i * 14, 14))
-		draw_rect(step, stairs_color)
 
-	for id in tables:
-		var center: Vector2 = tables[id]
-		var data := Game.opponent(id)
-		var rect := Rect2(center - TABLE_SIZE * 0.5, TABLE_SIZE)
-		draw_rect(rect.grow(6), COLOR_WOOD)
-		draw_rect(rect, COLOR_FELT)
-		var seat := center + Vector2(0, -TABLE_SIZE.y * 0.5 - 26)
-		var monster_color: Color = data["color"]
-		if Game.defeated.has(id):
-			monster_color = monster_color.darkened(0.6)
-		draw_circle(seat, 22, monster_color)
-		draw_circle(seat + Vector2(-8, -4), 4, Color("f0c66e"))
-		draw_circle(seat + Vector2(8, -4), 4, Color("f0c66e"))
-		# Chip pile on the felt.
-		draw_circle(center + Vector2(-20, 10), 9, Color("e2553a"))
-		draw_circle(center + Vector2(4, 14), 9, COLOR_BRASS)
-		# Every table has a dealer at its left side: skeleton in a black vest with a green visor.
-		var dealer := _dealer_spot(center)
-		draw_circle(dealer, 17, Color("1b1714"))
-		draw_circle(dealer + Vector2(0, -2), 10, Color("e6dec7"))
-		draw_rect(Rect2(dealer + Vector2(-12, -14), Vector2(24, 6)), Color("1f8c52"))
-		draw_rect(Rect2(dealer + Vector2(-4, 10), Vector2(8, 5)), Color("e2553a"))
-
+# ---------------------------------------------------------------- world
 
 func _build_walls() -> void:
 	var body := StaticBody2D.new()
-	add_child(body)
-	var pieces := [
-		Rect2(ROOM.position.x - WALL, ROOM.position.y - WALL, ROOM.size.x + WALL * 2, WALL),
-		Rect2(ROOM.position.x - WALL, ROOM.end.y, ROOM.size.x + WALL * 2, WALL),
-		Rect2(ROOM.position.x - WALL, ROOM.position.y, WALL, ROOM.size.y),
-		Rect2(ROOM.end.x, ROOM.position.y, WALL, ROOM.size.y),
-	]
-	for piece: Rect2 in pieces:
-		_add_box(body, piece.get_center(), piece.size)
+	_world.add_child(body)
+	_add_box(body, Rect2(0, 0, 320, 36))
+	_add_box(body, Rect2(0, 162, 320, 18))
+	_add_box(body, Rect2(0, 0, 18, 180))
+	_add_box(body, Rect2(302, 0, 18, 180))
+
+
+func _build_torches() -> void:
+	var glow := _light_texture()
+	for x in TORCH_X:
+		var torch := Node2D.new()
+		torch.position = Vector2(x, 20)
+		torch.z_index = 1
+		_world.add_child(torch)
+		var bracket := Sprite2D.new()
+		bracket.texture = _tex("torch")
+		bracket.position = Vector2(0, 0)
+		torch.add_child(bracket)
+		var flame := Sprite2D.new()
+		flame.texture = _flame_textures[0]
+		flame.position = Vector2(0, -7)
+		torch.add_child(flame)
+		_torch_flames.append(flame)
+		var light := PointLight2D.new()
+		light.texture = glow
+		light.texture_scale = 0.75
+		light.color = Color(1.0, 0.7, 0.42)
+		light.energy = 1.05
+		light.position = Vector2(0, -4)
+		torch.add_child(light)
+		_torch_lights.append(light)
+
+	_stairs_light = PointLight2D.new()
+	_stairs_light.texture = glow
+	_stairs_light.texture_scale = 0.6
+	_stairs_light.color = Color(1.0, 0.82, 0.45)
+	_stairs_light.position = Vector2(280, 24)
+	_world.add_child(_stairs_light)
 
 
 func _build_tables() -> void:
+	var glow := _light_texture()
 	var body := StaticBody2D.new()
-	add_child(body)
-	for id in tables:
-		var center: Vector2 = tables[id]
-		_add_box(body, center, TABLE_SIZE + Vector2(12, 12))
-		_add_box(body, _dealer_spot(center), Vector2(34, 34))
-		var data := Game.opponent(id)
-		var label := Label.new()
-		label.text = data["name"] + ("  (이김)" if Game.defeated.has(id) else "")
-		label.add_theme_font_size_override("font_size", 16)
-		label.add_theme_color_override("font_color", Color("ede6d8"))
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.size = Vector2(220, 24)
-		label.position = center + Vector2(-110, TABLE_SIZE.y * 0.5 + 12)
-		add_child(label)
+	_world.add_child(body)
+	for id in TABLES:
+		var center: Vector2 = TABLES[id]
+		var beaten := Game.defeated.has(id)
+
+		var monster := Node2D.new()
+		monster.position = center + Vector2(0, -16)
+		_world.add_child(monster)
+		var monster_sprite := _sprite(_tex(MONSTER_SPRITES[id] + "_0"))
+		if beaten:
+			monster_sprite.modulate = Color(0.55, 0.55, 0.6)
+		monster.add_child(monster_sprite)
+		_monsters[id] = monster_sprite
+		var bob := create_tween().set_loops()
+		bob.tween_property(monster_sprite, "position:y", -1.0, 0.8).set_trans(Tween.TRANS_SINE)
+		bob.tween_property(monster_sprite, "position:y", 0.0, 0.8).set_trans(Tween.TRANS_SINE)
+		_start_blinking(id, monster_sprite)
+
+		var table := Node2D.new()
+		table.position = center + Vector2(0, 18)
+		_world.add_child(table)
+		table.add_child(_sprite(_tex("table")))
+
+		var dealer := Node2D.new()
+		dealer.position = center + Vector2(-37, 4)
+		_world.add_child(dealer)
+		dealer.add_child(_sprite(_tex("dealer")))
+
+		var lamp := PointLight2D.new()
+		lamp.texture = glow
+		lamp.texture_scale = 0.8
+		lamp.color = Color(1.0, 0.86, 0.6)
+		lamp.energy = 1.0
+		lamp.position = center + Vector2(0, -4)
+		_world.add_child(lamp)
+
+		_add_box(body, Rect2(center.x - 30, center.y - 30, 60, 46))
+		_add_box(body, Rect2(center.x - 43, center.y - 2, 12, 7))
+
+
+
+func _build_props() -> void:
+	var body := StaticBody2D.new()
+	_world.add_child(body)
+	for spot in [Vector2(28, 52), Vector2(42, 50), Vector2(30, 66)]:
+		_prop("barrel", spot)
+		_add_box(body, Rect2(spot.x - 7, spot.y - 6, 14, 6))
+	for spot in [Vector2(290, 152), Vector2(290, 136), Vector2(274, 152)]:
+		_prop("crate", spot)
+		_add_box(body, Rect2(spot.x - 8, spot.y - 7, 16, 7))
+	_prop("bones", Vector2(56, 152))
+	_prop("skull", Vector2(66, 150))
+	_prop("bones", Vector2(250, 60))
+	_prop("skull", Vector2(36, 148))
 
 
 func _build_player() -> void:
+	for dir in ["down", "up", "side"]:
+		_player_frames[dir] = [_tex("player_%s_0" % dir), _tex("player_%s_1" % dir)]
 	player = CharacterBody2D.new()
 	player.motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
 	circle.radius = PLAYER_RADIUS
 	shape.shape = circle
+	shape.position = Vector2(0, -2)
 	player.add_child(shape)
-	var body := Polygon2D.new()
+	var shadow := Polygon2D.new()
 	var points := PackedVector2Array()
-	for i in 20:
-		points.append(Vector2.from_angle(TAU * i / 20.0) * PLAYER_RADIUS)
-	body.polygon = points
-	body.color = Color("ede6d8")
-	player.add_child(body)
-	var chip := Polygon2D.new()
-	chip.polygon = PackedVector2Array([Vector2(-5, -5), Vector2(5, -5), Vector2(5, 5), Vector2(-5, 5)])
-	chip.color = Color("e2553a")
-	player.add_child(chip)
+	for i in 12:
+		points.append(Vector2.from_angle(TAU * i / 12.0) * Vector2(5, 2))
+	shadow.polygon = points
+	shadow.color = Color(0, 0, 0, 0.35)
+	player.add_child(shadow)
+	_player_sprite = _sprite(_player_frames["down"][0])
+	player.add_child(_player_sprite)
+	var lantern := PointLight2D.new()
+	lantern.texture = _light_texture()
+	lantern.texture_scale = 0.45
+	lantern.energy = 0.8
+	lantern.color = Color(1.0, 0.9, 0.75)
+	lantern.position = Vector2(0, -8)
+	player.add_child(lantern)
 	player.position = Game.player_floor_position if Game.has_floor_position else START_POSITION
-	add_child(player)
+	_world.add_child(player)
 
+
+func _build_dust() -> void:
+	var dust := CPUParticles2D.new()
+	dust.amount = 36
+	dust.lifetime = 7.0
+	dust.preprocess = 7.0
+	dust.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	dust.emission_rect_extents = Vector2(140, 64)
+	dust.position = Vector2(160, 98)
+	dust.direction = Vector2(0.3, -1)
+	dust.spread = 40.0
+	dust.gravity = Vector2.ZERO
+	dust.initial_velocity_min = 1.5
+	dust.initial_velocity_max = 4.0
+	dust.scale_amount_min = 0.6
+	dust.scale_amount_max = 1.2
+	dust.color = Color(1.0, 0.85, 0.6, 0.35)
+	dust.z_index = 5
+	_world.add_child(dust)
+
+
+func _animate_player(direction: Vector2, delta: float) -> void:
+	if direction != Vector2.ZERO:
+		if absf(direction.x) > absf(direction.y):
+			_facing = "side"
+			_player_sprite.flip_h = direction.x < 0.0
+		else:
+			_facing = "up" if direction.y < 0.0 else "down"
+			_player_sprite.flip_h = false
+		_anim_time += delta
+	else:
+		_anim_time = 0.0
+	var frame := int(_anim_time * 7.0) % 2 if direction != Vector2.ZERO else 0
+	_player_sprite.texture = _player_frames[_facing][frame]
+
+
+func _start_blinking(id: String, sprite: Sprite2D) -> void:
+	var open := _tex(MONSTER_SPRITES[id] + "_0")
+	var shut := _tex(MONSTER_SPRITES[id] + "_1")
+	var blink := create_tween().set_loops()
+	blink.tween_interval(randf_range(2.0, 3.5))
+	blink.tween_callback(func() -> void: sprite.texture = shut)
+	blink.tween_interval(0.14)
+	blink.tween_callback(func() -> void: sprite.texture = open)
+
+
+func _update_stairs() -> void:
+	_stairs_light.visible = Game.all_defeated()
+
+
+func _sit_spot(id: String) -> Vector2:
+	return TABLES[id] + Vector2(0, 26)
+
+
+func _table_hit_rect(id: String) -> Rect2:
+	var center: Vector2 = TABLES[id]
+	return Rect2(center.x - 34, center.y - 34, 68, 56)
+
+
+# ---------------------------------------------------------------- HUD
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	_floor_label = _make_label(layer, Vector2(28, 24), 22, Color("d4a24c"))
-	_floor_label.text = "마왕성 %d층 · 지하 감옥" % Game.floor_number
-	_status_label = _make_label(layer, Vector2(520, 28), 16, Color("ede6d8"))
-	_status_label.size = Vector2(732, 24)
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var theme := Theme.new()
+	theme.default_font = UI_FONT
+	root.theme = theme
+	layer.add_child(root)
+
+	var title_panel := _panel(root, Vector2(20, 16))
+	var title_box := VBoxContainer.new()
+	title_box.add_theme_constant_override("separation", 0)
+	title_panel.add_child(title_box)
+	_floor_label = _label(title_box, 24, COLOR_BRASS)
+	_floor_label.text = "마왕성 %d층" % Game.floor_number
+	var area := _label(title_box, 15, COLOR_MUTED)
+	area.text = "지하 감옥 · 규칙을 배우는 곳"
+
+	# Bottom right, so the stairs in the top-right corner stay visible.
+	var status_panel := _panel(root, Vector2(0, 0))
+	status_panel.anchor_left = 1.0
+	status_panel.anchor_right = 1.0
+	status_panel.anchor_top = 1.0
+	status_panel.anchor_bottom = 1.0
+	status_panel.offset_left = -520
+	status_panel.offset_right = -20
+	status_panel.offset_top = -94
+	status_panel.offset_bottom = -44
+	status_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	var status_row := HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 10)
+	status_row.alignment = BoxContainer.ALIGNMENT_END
+	status_panel.add_child(status_row)
+	var chip := TextureRect.new()
+	chip.texture = _tex("chip_icon")
+	chip.custom_minimum_size = Vector2(24, 24)
+	chip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	chip.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	chip.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	status_row.add_child(chip)
+	_status_label = _label(status_row, 17, COLOR_TEXT)
 	var companions := "없음" if Game.companions.is_empty() else ", ".join(Game.companions)
 	_status_label.text = "영혼 칩 %d   ·   %s   ·   동료: %s" % [Game.soul_chips, Game.reputation_text(), companions]
-	_prompt_label = _make_label(layer, Vector2(0, 672), 18, Color("f0c66e"))
-	_prompt_label.size = Vector2(1280, 28)
-	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_message_label = _make_label(layer, Vector2(0, 64), 17, Color("ede6d8"))
+
+	# Name plates under the tables (in the HUD layer so they stay crisp and unlit).
+	for id in TABLES:
+		var data := Game.opponent(id)
+		var beaten := Game.defeated.has(id)
+		var plate := _label(root, 16, COLOR_MUTED if beaten else COLOR_TEXT)
+		plate.text = data["name"] + ("  · 동료" if beaten else "")
+		plate.add_theme_constant_override("outline_size", 6)
+		plate.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		plate.size = Vector2(240, 24)
+		plate.position = (TABLES[id] + Vector2(0, 21)) * PX - Vector2(120, 0)
+
+	_message_label = _label(root, 18, COLOR_TEXT)
+	_message_label.position = Vector2(0, 92)
 	_message_label.size = Vector2(1280, 28)
 	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message_label.add_theme_constant_override("outline_size", 8)
+	_message_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+
+	_prompt_panel = _panel(root, Vector2.ZERO)
+	_prompt_panel.add_theme_stylebox_override("panel", _box(Color(0.1, 0.08, 0.06, 0.94), COLOR_GOLD, 10, 10))
+	_prompt_label = _label(_prompt_panel, 17, COLOR_GOLD)
+	_prompt_panel.visible = false
+
+	_hint_label = _label(root, 16, COLOR_MUTED)
+	_hint_label.position = Vector2(0, 686)
+	_hint_label.size = Vector2(1280, 24)
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_label.add_theme_constant_override("outline_size", 6)
+	_hint_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_hint_label.text = "바닥을 탭하면 걸어가고, 테이블을 탭하면 앉아요  ·  키보드: WASD·방향키, E"
+
+
+func _show_floor_title() -> void:
+	var title := Label.new()
+	title.text = "마왕성 %d층\n지하 감옥" % Game.floor_number
+	title.add_theme_font_override("font", UI_FONT)
+	title.add_theme_font_size_override("font_size", 52)
+	title.add_theme_color_override("font_color", COLOR_GOLD)
+	title.add_theme_constant_override("outline_size", 16)
+	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.position = Vector2(0, 250)
+	title.size = Vector2(1280, 160)
+	title.modulate.a = 0.0
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	layer.add_child(title)
+	var tween := create_tween()
+	tween.tween_property(title, "modulate:a", 1.0, 0.5)
+	tween.tween_interval(1.0)
+	tween.tween_property(title, "modulate:a", 0.0, 0.6)
+	tween.tween_callback(layer.queue_free)
 
 
 func _update_prompt() -> void:
+	var text := ""
+	var anchor := Vector2.ZERO
 	if near_table != "":
 		var data := Game.opponent(near_table)
+		anchor = TABLES[near_table] + Vector2(0, -40)
 		if Game.defeated.has(near_table):
-			_prompt_label.text = "%s · 이미 이긴 상대 (동료가 되었다)" % data["name"]
+			text = "%s · 이미 이긴 상대 (동료)" % data["name"]
 		else:
-			_prompt_label.text = "E: %s의 홀덤 테이블에 앉기 · 상대 칩 %d · 딜러 있음" % [data["name"], data["chips"]]
+			text = "탭 또는 E: %s와 홀덤 한 판 · 상대 칩 %d" % [data["name"], data["chips"]]
 	elif on_stairs:
-		_prompt_label.text = "E: 2층으로 올라가기" if Game.all_defeated() else "계단이 잠겨 있다. 이 층의 두 테이블을 모두 이겨야 한다."
-	else:
-		_prompt_label.text = "화면을 탭하거나 WASD·방향키로 이동 · 테이블을 탭하면 앉기"
+		anchor = Vector2(280, 20)
+		text = "E: 2층으로 올라가기" if Game.all_defeated() else "계단이 잠겨 있다 · 두 테이블을 모두 이겨야 열린다"
+	if text == "":
+		_prompt_panel.visible = false
+		return
+	_prompt_label.text = text
+	_prompt_panel.visible = true
+	_prompt_panel.reset_size()
+	var screen := anchor * PX
+	_prompt_panel.position = Vector2(clampf(screen.x - _prompt_panel.size.x * 0.5, 12, 1268 - _prompt_panel.size.x), clampf(screen.y - _prompt_panel.size.y, 90, 640))
 
 
 func _interact() -> void:
@@ -258,28 +497,80 @@ func _interact() -> void:
 		_show_message("프로토타입은 여기까지! 2층은 아직 만드는 중이에요.")
 
 
-func _dealer_spot(table_center: Vector2) -> Vector2:
-	return table_center + Vector2(-TABLE_SIZE.x * 0.5 - 30, 0)
-
-
 func _show_message(text: String) -> void:
 	_message_label.text = text
+	_message_label.modulate.a = 1.0
 	_message_timer = 5.0
 
 
-func _make_label(parent: Node, at: Vector2, font_size: int, color: Color) -> Label:
+# ---------------------------------------------------------------- helpers
+
+func _tex(name: String) -> Texture2D:
+	return load(SPRITES + name + ".png")
+
+
+## A sprite whose origin is at its feet (bottom centre), for y-sorting.
+func _sprite(texture: Texture2D) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.texture = texture
+	sprite.centered = false
+	sprite.offset = Vector2(-floorf(texture.get_width() * 0.5), -texture.get_height())
+	return sprite
+
+
+func _prop(name: String, at: Vector2) -> void:
+	var node := Node2D.new()
+	node.position = at
+	_world.add_child(node)
+	node.add_child(_sprite(_tex(name)))
+
+
+func _light_texture() -> GradientTexture2D:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(1, 1, 1, 1))
+	gradient.set_color(1, Color(1, 1, 1, 0))
+	gradient.add_point(0.45, Color(1, 1, 1, 0.45))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(0.5, 0.0)
+	texture.width = 128
+	texture.height = 128
+	return texture
+
+
+func _add_box(body: StaticBody2D, rect: Rect2) -> void:
+	var shape := CollisionShape2D.new()
+	var box := RectangleShape2D.new()
+	box.size = rect.size
+	shape.shape = box
+	shape.position = rect.get_center()
+	body.add_child(shape)
+
+
+func _panel(parent: Control, at: Vector2) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, Color(COLOR_BRASS, 0.6), 10, 12))
+	panel.position = at
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(panel)
+	return panel
+
+
+func _label(parent: Control, font_size: int, color: Color) -> Label:
 	var label := Label.new()
-	label.position = at
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	parent.add_child(label)
 	return label
 
 
-func _add_box(body: StaticBody2D, center: Vector2, size: Vector2) -> void:
-	var shape := CollisionShape2D.new()
-	var rect := RectangleShape2D.new()
-	rect.size = size
-	shape.shape = rect
-	shape.position = center
-	body.add_child(shape)
+func _box(bg: Color, border: Color, radius: int, padding: int) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = bg
+	box.border_color = border
+	box.set_border_width_all(1 if border.a > 0.0 else 0)
+	box.set_corner_radius_all(radius)
+	box.set_content_margin_all(padding)
+	return box
