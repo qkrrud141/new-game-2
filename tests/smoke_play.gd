@@ -83,6 +83,26 @@ func _initialize() -> void:
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Floor2D", "back on the floor after leaving or game over")
 
+	# Climb: beat floor 1, walk onto the stairs by tapping them, reach floor 2.
+	for id in game.floor_opponents():
+		game.defeated[id] = true
+	change_scene_to_file("res://scenes/floor_2d.tscn")
+	await _seconds(1.0)
+	var stairs_tap := InputEventMouseButton.new()
+	stairs_tap.button_index = MOUSE_BUTTON_LEFT
+	stairs_tap.pressed = true
+	stairs_tap.position = Vector2(280, 40) * 4.0
+	stairs_tap.global_position = stairs_tap.position
+	root.push_input(stairs_tap, true)
+	await _seconds(5.0)
+	_check(game.floor_number == 2, "tapping the open stairs climbs to floor 2")
+	_check(current_scene != null and current_scene.tables.has("skeleton") and current_scene.tables.has("bat"), "floor 2 has the skeleton and the bat")
+	game.enter_table("bat", Vector2(224, 118))
+	await _seconds(1.5)
+	_check(current_scene != null and current_scene.name == "Table3D" and current_scene.opp["id"] == "bat", "floor 2 table opens with the bat")
+	current_scene._leave_button.pressed.emit()
+	await _seconds(1.5)
+
 	print("SMOKE done, %d failed checks" % failed)
 	quit(1 if failed > 0 else 0)
 

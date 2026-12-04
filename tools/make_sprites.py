@@ -246,7 +246,36 @@ def chains(img, x, y):
         put(img, x, y + i + 2, shade(IRON, -0.3))
 
 
-def background():
+THEMES = {
+    "floor1_bg": {},
+    "floor2_bg": {
+        "STONE": [hexc("2f3545"), hexc("343b4c"), hexc("2b3140"), hexc("323a4a")],
+        "MORTAR": hexc("1b1f2a"),
+        "BRICK": [hexc("3f4658"), hexc("394052"), hexc("454d60"), hexc("353b4b")],
+        "BRICK_MORTAR": hexc("1a1d26"),
+        "WALL_TOP": hexc("1c2029"),
+        "CARPET": hexc("3f2a5c"),
+        "CARPET_DARK": hexc("2c1d42"),
+        "RUG": hexc("1f4a4a"),
+        "RUG_DARK": hexc("153535"),
+    },
+}
+
+
+def background(name="floor1_bg"):
+    global STONE, MORTAR, BRICK, BRICK_MORTAR, WALL_TOP, CARPET, CARPET_DARK, RUG, RUG_DARK
+    saved = (STONE, MORTAR, BRICK, BRICK_MORTAR, WALL_TOP, CARPET, CARPET_DARK, RUG, RUG_DARK)
+    theme = THEMES[name]
+    STONE = theme.get("STONE", STONE)
+    MORTAR = theme.get("MORTAR", MORTAR)
+    BRICK = theme.get("BRICK", BRICK)
+    BRICK_MORTAR = theme.get("BRICK_MORTAR", BRICK_MORTAR)
+    WALL_TOP = theme.get("WALL_TOP", WALL_TOP)
+    CARPET = theme.get("CARPET", CARPET)
+    CARPET_DARK = theme.get("CARPET_DARK", CARPET_DARK)
+    RUG = theme.get("RUG", RUG)
+    RUG_DARK = theme.get("RUG_DARK", RUG_DARK)
+    rng.seed(7 if name == "floor1_bg" else 11)
     img = Image.new("RGBA", (W, H), hexc("120d14"))
     stone_floor(img)
     brick_wall(img, 0, 0, W, 32)
@@ -273,7 +302,15 @@ def background():
     chains(img, 40, 6)
     chains(img, 46, 8)
     chains(img, 212, 6)
-    save(img, "floor1_bg")
+    if name == "floor2_bg":
+        # Prison cells: iron bars set into the side walls.
+        for y0 in (60, 112):
+            for x in range(4, 14, 3):
+                for y in range(y0, y0 + 26):
+                    put(img, x, y, IRON)
+                    put(img, 319 - x, y, IRON)
+    save(img, name)
+    (STONE, MORTAR, BRICK, BRICK_MORTAR, WALL_TOP, CARPET, CARPET_DARK, RUG, RUG_DARK) = saved
 
 
 # ------------------------------------------------------------------ characters
@@ -558,8 +595,66 @@ def chip_icon():
     ], {"K": OUTLINE, "R": hexc("e2553a"), "W": hexc("f2efe6")})
 
 
+def mini_skeleton(jaw_open=False):
+    from PIL import ImageDraw
+    img = Image.new("RGBA", (16, 19), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    bone = hexc("ebe3cc")
+    d.rectangle([4, 0, 11, 4], fill=hexc("1b1714"))      # top hat
+    d.rectangle([4, 3, 11, 3], fill=hexc("c23b3b"))
+    d.rectangle([2, 5, 13, 5], fill=hexc("1b1714"))
+    d.ellipse([3, 5, 12, 13], fill=bone)               # skull
+    d.rectangle([5, 8, 6, 9], fill=OUTLINE)
+    d.rectangle([9, 8, 10, 9], fill=OUTLINE)
+    d.point((5, 8), fill=hexc("6fd39a"))
+    d.point((10, 8), fill=hexc("6fd39a"))
+    d.rectangle([5, 11 + (1 if jaw_open else 0), 10, 12 + (1 if jaw_open else 0)], fill=hexc("d6cbb2"))
+    d.rectangle([3, 14, 12, 18], fill=hexc("2e2724"))  # jacket
+    d.rectangle([7, 14, 8, 17], fill=hexc("f2efe6"))
+    return outline_mini(img)
+
+
+def mini_bat(wings_up=False):
+    from PIL import ImageDraw
+    img = Image.new("RGBA", (18, 18), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    fur, wing = hexc("6a4a8a"), hexc("3d2a52")
+    lift = -3 if wings_up else 0
+    d.polygon([(8, 9), (0, 5 + lift), (1, 12 + lift), (4, 10 + lift), (6, 13)], fill=wing)
+    d.polygon([(9, 9), (17, 5 + lift), (16, 12 + lift), (13, 10 + lift), (11, 13)], fill=wing)
+    d.polygon([(5, 4), (6, 0), (8, 4)], fill=fur)
+    d.polygon([(10, 4), (11, 0), (12, 4)], fill=fur)
+    d.ellipse([4, 3, 13, 12], fill=fur)
+    d.point((6, 7), fill=hexc("f2d45c"))
+    d.point((11, 7), fill=hexc("f2d45c"))
+    d.point((7, 10), fill=hexc("f2efe6"))
+    d.point((10, 10), fill=hexc("f2efe6"))
+    d.ellipse([5, 11, 12, 17], fill=hexc("4f3668"))
+    return outline_mini(img)
+
+
+def outline_mini(img):
+    src = img.copy()
+    px = src.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            if px[x, y][3] != 0:
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < img.width and 0 <= ny < img.height and px[nx, ny][3] != 0:
+                    img.putpixel((x, y), OUTLINE)
+                    break
+    return img
+
+
 def main():
-    background()
+    background("floor1_bg")
+    background("floor2_bg")
+    save(mini_skeleton(), "skeleton_0")
+    save(mini_skeleton(True), "skeleton_1")
+    save(mini_bat(), "bat_0")
+    save(mini_bat(True), "bat_1")
     save(ascii_sprite(PLAYER_DOWN, PLAYER_PAL), "player_down_0")
     save(ascii_sprite(PLAYER_DOWN_STEP, PLAYER_PAL), "player_down_1")
     save(ascii_sprite(PLAYER_UP, PLAYER_PAL), "player_up_0")
@@ -578,6 +673,9 @@ def main():
     flame_pal = {"O": hexc("e0602a"), "Y": hexc("f7b13c"), "W": hexc("fff3c4")}
     save(ascii_sprite(FLAME_A, flame_pal), "flame_0")
     save(ascii_sprite(FLAME_B, flame_pal), "flame_1")
+    cold_pal = {"O": hexc("2a6be0"), "Y": hexc("5cc8f7"), "W": hexc("e6fbff")}
+    save(ascii_sprite(FLAME_A, cold_pal), "flame_cold_0")
+    save(ascii_sprite(FLAME_B, cold_pal), "flame_cold_1")
     save(ascii_sprite(BARREL, PROP_PAL), "barrel")
     save(ascii_sprite(CRATE, PROP_PAL), "crate")
     save(ascii_sprite(BONES, PROP_PAL), "bones")

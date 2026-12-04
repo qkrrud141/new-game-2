@@ -1,7 +1,9 @@
 extends Node2D
-## Castle floor 1, seen from above in pixel art.
+## A castle floor, seen from above in pixel art. Which monsters sit where, the colours and the
+## background come from Game.floor_data().
 ## Walk with WASD / arrow keys or tap where to go; tap a table (or stand next to it and press E)
-## to sit down, which switches to the 3D table. Beat both tables to open the stairs.
+## to sit down, which switches to the 3D table. Beat both tables to open the stairs; tap the
+## stairs (or press E on them) to climb.
 ## The world is drawn at 1 game pixel = 4 screen pixels (320x180 -> 1280x720).
 ## Art comes from tools/make_sprites.py; lighting is a dark CanvasModulate plus point lights.
 
@@ -13,11 +15,8 @@ const SIT_DISTANCE := 34.0
 const STAIRS := Rect2(264, 34, 32, 14)
 const START_POSITION := Vector2(160, 150)
 const TORCH_X := [72, 120, 200, 248]
-const TABLES := {
-	"goblin": Vector2(96, 92),
-	"rat": Vector2(224, 92),
-}
-const MONSTER_SPRITES := {"goblin": "goblin", "rat": "rat"}
+const TABLE_SLOTS: Array[Vector2] = [Vector2(96, 92), Vector2(224, 92)]
+const STAIRS_TOP := Vector2(280, 44)
 
 const COLOR_TEXT := Color("ede6d8")
 const COLOR_MUTED := Color("a89f8e")
@@ -28,6 +27,8 @@ const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
 const SPRITES := "res://assets/sprites/"
 
 var player: CharacterBody2D
+## opponent id -> table centre, for this floor.
+var tables := {}
 var near_table := ""
 var on_stairs := false
 
@@ -47,6 +48,7 @@ var _time := 0.0
 var _has_target := false
 var _target := Vector2.ZERO
 var _sit_after_walk := ""
+var _climb_after_walk := false
 var _stuck_time := 0.0
 
 var _floor_label: Label
@@ -59,6 +61,11 @@ var _message_timer := 0.0
 
 
 func _ready() -> void:
+	var ids: Array = Game.floor_opponents()
+	for i in ids.size():
+		tables[ids[i]] = TABLE_SLOTS[i]
+	var cold: bool = Game.floor_data()["cold"]
+
 	_world = Node2D.new()
 	_world.scale = Vector2(PX, PX)
 	_world.y_sort_enabled = true
@@ -66,18 +73,19 @@ func _ready() -> void:
 	add_child(_world)
 
 	var background := Sprite2D.new()
-	background.texture = _tex("floor1_bg")
+	background.texture = _tex(Game.floor_data()["bg"])
 	background.centered = false
 	background.z_index = -10
 	_world.add_child(background)
 
 	var darkness := CanvasModulate.new()
-	darkness.color = Color(0.3, 0.27, 0.38)
+	darkness.color = Color(0.24, 0.27, 0.38) if cold else Color(0.3, 0.27, 0.38)
 	add_child(darkness)
 
-	_flame_textures = [_tex("flame_0"), _tex("flame_1")]
+	var flame := "flame_cold_" if cold else "flame_"
+	_flame_textures = [_tex(flame + "0"), _tex(flame + "1")]
 	_build_walls()
-	_build_torches()
+	_build_torches(cold)
 	_build_tables()
 	_build_props()
 	_build_player()
@@ -88,6 +96,7 @@ func _ready() -> void:
 		_show_message(Game.last_message)
 		Game.last_message = ""
 	_show_floor_title()
+	Game.play_music("floor")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -97,7 +106,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Event position converted to world pixels (works with screen stretching and touch).
 	var at: Vector2 = (_world.make_input_local(event) as InputEventMouseButton).position
 	_sit_after_walk = ""
-	for id in TABLES:
+	_climb_after_walk = false
+	if STAIRS.grow(12).has_point(at):
+		_target = STAIRS_TOP
+		_climb_after_walk = true
+		_has_target = true
+		_stuck_time = 0.0
+		return
+	for id in tables:
 		if _table_hit_rect(id).has_point(at):
 			# Walk to the near side of the table, then sit down.
 			_target = _sit_spot(id)
@@ -115,6 +131,7 @@ func _physics_process(delta: float) -> void:
 	if direction != Vector2.ZERO:
 		_has_target = false
 		_sit_after_walk = ""
+		_climb_after_walk = false
 	elif _has_target:
 		var to_target := _target - player.position
 		if to_target.length() < 2.0:
@@ -139,11 +156,15 @@ func _physics_process(delta: float) -> void:
 			return
 
 	near_table = ""
-	for id in TABLES:
+	for id in tables:
 		if player.position.distance_to(_sit_spot(id)) < SIT_DISTANCE:
 			near_table = id
 	on_stairs = STAIRS.grow(6).has_point(player.position)
 	_update_prompt()
+	if not _has_target and _climb_after_walk:
+		_climb_after_walk = false
+		if on_stairs:
+			_interact()
 
 	if Input.is_action_just_pressed("interact"):
 		_interact()
@@ -179,7 +200,7 @@ func _build_walls() -> void:
 	_add_box(body, Rect2(302, 0, 18, 180))
 
 
-func _build_torches() -> void:
+func _build_torches(cold: bool) -> void:
 	var glow := _light_texture()
 	for x in TORCH_X:
 		var torch := Node2D.new()
@@ -198,7 +219,7 @@ func _build_torches() -> void:
 		var light := PointLight2D.new()
 		light.texture = glow
 		light.texture_scale = 0.75
-		light.color = Color(1.0, 0.7, 0.42)
+		light.color = Color(0.45, 0.72, 1.0) if cold else Color(1.0, 0.7, 0.42)
 		light.energy = 1.05
 		light.position = Vector2(0, -4)
 		torch.add_child(light)
@@ -216,14 +237,15 @@ func _build_tables() -> void:
 	var glow := _light_texture()
 	var body := StaticBody2D.new()
 	_world.add_child(body)
-	for id in TABLES:
-		var center: Vector2 = TABLES[id]
+	for id in tables:
+		var center: Vector2 = tables[id]
+		var art: String = Game.opponent(id)["art"]
 		var beaten := Game.defeated.has(id)
 
 		var monster := Node2D.new()
 		monster.position = center + Vector2(0, -16)
 		_world.add_child(monster)
-		var monster_sprite := _sprite(_tex(MONSTER_SPRITES[id] + "_0"))
+		var monster_sprite := _sprite(_tex(art + "_0"))
 		if beaten:
 			monster_sprite.modulate = Color(0.55, 0.55, 0.6)
 		monster.add_child(monster_sprite)
@@ -231,7 +253,7 @@ func _build_tables() -> void:
 		var bob := create_tween().set_loops()
 		bob.tween_property(monster_sprite, "position:y", -1.0, 0.8).set_trans(Tween.TRANS_SINE)
 		bob.tween_property(monster_sprite, "position:y", 0.0, 0.8).set_trans(Tween.TRANS_SINE)
-		_start_blinking(id, monster_sprite)
+		_start_blinking(art, monster_sprite)
 
 		var table := Node2D.new()
 		table.position = center + Vector2(0, 18)
@@ -337,9 +359,9 @@ func _animate_player(direction: Vector2, delta: float) -> void:
 	_player_sprite.texture = _player_frames[_facing][frame]
 
 
-func _start_blinking(id: String, sprite: Sprite2D) -> void:
-	var open := _tex(MONSTER_SPRITES[id] + "_0")
-	var shut := _tex(MONSTER_SPRITES[id] + "_1")
+func _start_blinking(art: String, sprite: Sprite2D) -> void:
+	var open := _tex(art + "_0")
+	var shut := _tex(art + "_1")
 	var blink := create_tween().set_loops()
 	blink.tween_interval(randf_range(2.0, 3.5))
 	blink.tween_callback(func() -> void: sprite.texture = shut)
@@ -352,11 +374,11 @@ func _update_stairs() -> void:
 
 
 func _sit_spot(id: String) -> Vector2:
-	return TABLES[id] + Vector2(0, 26)
+	return tables[id] + Vector2(0, 26)
 
 
 func _table_hit_rect(id: String) -> Rect2:
-	var center: Vector2 = TABLES[id]
+	var center: Vector2 = tables[id]
 	return Rect2(center.x - 34, center.y - 34, 68, 56)
 
 
@@ -380,7 +402,7 @@ func _build_hud() -> void:
 	_floor_label = _label(title_box, 24, COLOR_BRASS)
 	_floor_label.text = "마왕성 %d층" % Game.floor_number
 	var area := _label(title_box, 15, COLOR_MUTED)
-	area.text = "지하 감옥 · 규칙을 배우는 곳"
+	area.text = "%s · %s" % [Game.floor_data()["area"], Game.floor_data()["subtitle"]]
 
 	# Bottom right, so the stairs in the top-right corner stay visible.
 	var status_panel := _panel(root, Vector2(0, 0))
@@ -409,7 +431,7 @@ func _build_hud() -> void:
 	_status_label.text = "영혼 칩 %d   ·   %s   ·   동료: %s" % [Game.soul_chips, Game.reputation_text(), companions]
 
 	# Name plates under the tables (in the HUD layer so they stay crisp and unlit).
-	for id in TABLES:
+	for id in tables:
 		var data := Game.opponent(id)
 		var beaten := Game.defeated.has(id)
 		var plate := _label(root, 16, COLOR_MUTED if beaten else COLOR_TEXT)
@@ -418,7 +440,27 @@ func _build_hud() -> void:
 		plate.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 		plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		plate.size = Vector2(240, 24)
-		plate.position = (TABLES[id] + Vector2(0, 21)) * PX - Vector2(120, 0)
+		plate.position = (tables[id] + Vector2(0, 21)) * PX - Vector2(120, 0)
+
+	var music := Button.new()
+	music.text = Game.music_button_text()
+	music.add_theme_font_size_override("font_size", 16)
+	music.add_theme_stylebox_override("normal", _box(COLOR_PANEL, Color(COLOR_BRASS, 0.6), 8, 10))
+	music.add_theme_stylebox_override("hover", _box(COLOR_PANEL, COLOR_BRASS, 8, 10))
+	music.add_theme_stylebox_override("pressed", _box(COLOR_PANEL, COLOR_BRASS, 8, 10))
+	music.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	music.add_theme_color_override("font_color", COLOR_TEXT)
+	# Bottom left, clear of the stairs in the top-right corner.
+	music.anchor_top = 1.0
+	music.anchor_bottom = 1.0
+	music.offset_left = 20
+	music.offset_right = 150
+	music.offset_top = -94
+	music.offset_bottom = -50
+	music.pressed.connect(func() -> void:
+		Game.toggle_music()
+		music.text = Game.music_button_text())
+	root.add_child(music)
 
 	_message_label = _label(root, 18, COLOR_TEXT)
 	_message_label.position = Vector2(0, 92)
@@ -443,7 +485,7 @@ func _build_hud() -> void:
 
 func _show_floor_title() -> void:
 	var title := Label.new()
-	title.text = "마왕성 %d층\n지하 감옥" % Game.floor_number
+	title.text = "마왕성 %d층\n%s" % [Game.floor_number, Game.floor_data()["area"]]
 	title.add_theme_font_override("font", UI_FONT)
 	title.add_theme_font_size_override("font_size", 52)
 	title.add_theme_color_override("font_color", COLOR_GOLD)
@@ -469,14 +511,19 @@ func _update_prompt() -> void:
 	var anchor := Vector2.ZERO
 	if near_table != "":
 		var data := Game.opponent(near_table)
-		anchor = TABLES[near_table] + Vector2(0, -40)
+		anchor = tables[near_table] + Vector2(0, -40)
 		if Game.defeated.has(near_table):
 			text = "%s · 이미 이긴 상대 (동료)" % data["name"]
 		else:
 			text = "탭 또는 E: %s와 홀덤 한 판 · 상대 칩 %d" % [data["name"], data["chips"]]
 	elif on_stairs:
 		anchor = Vector2(280, 20)
-		text = "E: 2층으로 올라가기" if Game.all_defeated() else "계단이 잠겨 있다 · 두 테이블을 모두 이겨야 열린다"
+		if Game.can_go_up():
+			text = "탭 또는 E: %d층으로 올라가기" % (Game.floor_number + 1)
+		elif Game.all_defeated():
+			text = "%d층부터는 아직 만드는 중이에요" % (Game.floor_number + 1)
+		else:
+			text = "계단이 잠겨 있다 · 이 층의 두 테이블을 모두 이겨야 열린다"
 	if text == "":
 		_prompt_panel.visible = false
 		return
@@ -493,8 +540,21 @@ func _interact() -> void:
 			_show_message("이미 이긴 상대다. 이제 내 편이다.")
 			return
 		Game.enter_table(near_table, player.position)
-	elif on_stairs and Game.all_defeated():
-		_show_message("프로토타입은 여기까지! 2층은 아직 만드는 중이에요.")
+	elif on_stairs:
+		if Game.can_go_up():
+			_play_climb()
+		elif Game.all_defeated():
+			_show_message("%d층부터는 블랙잭 테이블이에요. 아직 만드는 중!" % (Game.floor_number + 1))
+		else:
+			_show_message("계단이 잠겨 있다. 이 층의 두 테이블을 모두 이겨야 한다.")
+
+
+func _play_climb() -> void:
+	set_physics_process(false)
+	_player_sprite.texture = _player_frames["up"][0]
+	var tween := create_tween()
+	tween.tween_property(player, "position", STAIRS_TOP + Vector2(0, -16), 0.5)
+	tween.tween_callback(Game.go_up)
 
 
 func _show_message(text: String) -> void:

@@ -34,6 +34,7 @@ func _initialize() -> void:
 		"test_ai_tilt",
 		"test_tell_notebook",
 		"test_holdem_hand_simulation",
+		"test_floor2_habits_flip_the_lesson",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -426,4 +427,30 @@ func test_holdem_hand_simulation() -> bool:
 			break
 	check(not broken, "every hold'em hand finishes and conserves chips")
 	check(hands > 5, "simulated %d hands" % hands)
+	return true
+
+
+## Floor 2 teaches that habits differ per monster: the careful skeleton's habit means strength,
+## the reckless bat's habit means a bluff (the opposite of floor 1).
+func test_floor2_habits_flip_the_lesson() -> bool:
+	var skeleton := OpponentAI.new(OpponentAI.Personality.SKELETON, "s", 31)
+	var bat := OpponentAI.new(OpponentAI.Personality.BAT, "b", 32)
+	var rattles_strong := 0
+	var rattles_bluff := 0
+	var flaps_bluff := 0
+	var flaps_strong := 0
+	for i in 1000:
+		if skeleton.tell_for(OpponentAI.Plan.STRONG) == "rattle":
+			rattles_strong += 1
+		if skeleton.tell_for(OpponentAI.Plan.BLUFF) == "rattle":
+			rattles_bluff += 1
+		if bat.tell_for(OpponentAI.Plan.BLUFF) == "flap":
+			flaps_bluff += 1
+		if bat.tell_for(OpponentAI.Plan.STRONG) == "flap":
+			flaps_strong += 1
+	check(rattles_strong > 700 and rattles_bluff < 220, "skeleton rattles when strong (%d vs %d)" % [rattles_strong, rattles_bluff])
+	check(flaps_bluff > 650 and flaps_strong < 250, "bat flaps when bluffing (%d vs %d)" % [flaps_bluff, flaps_strong])
+	check(OpponentAI.tell_text("rattle") != "" and OpponentAI.tell_short("flap") != "flap", "new habits have Korean text")
+	for kind in ["greet", "raise", "call", "check", "fold", "win", "lose", "tilt"]:
+		check(skeleton.line_for(kind) != "" and bat.line_for(kind) != "", "lines for " + kind)
 	return true

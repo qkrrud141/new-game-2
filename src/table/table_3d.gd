@@ -166,6 +166,8 @@ func _ready() -> void:
 	_build_sfx()
 	_build_ui()
 	_say(ai.line_for("greet"))
+	Game.play_music("table")
+	Game.set_tension(0.0)
 	_update_notebook()
 	_update_ui()
 	if not Game.tutorial_done.get(GAME_ID, false):
@@ -609,7 +611,8 @@ func _build_world() -> void:
 	_view.add_child(_mesh(_sphere(0.08), Color(1.0, 0.88, 0.6), Vector3(0, 2.42, -0.4), true))
 	var torch_glow := OmniLight3D.new()
 	torch_glow.position = Vector3(-2.6, 2.0, -2.6)
-	torch_glow.light_color = Color(1.0, 0.55, 0.3)
+	var cold: bool = Game.floor_data()["cold"]
+	torch_glow.light_color = Color(0.4, 0.65, 1.0) if cold else Color(1.0, 0.55, 0.3)
 	torch_glow.light_energy = 1.4
 	torch_glow.omni_range = 3.0
 	_view.add_child(torch_glow)
@@ -627,15 +630,16 @@ func _build_world() -> void:
 	# Room: brick back wall and stone floor, with the same textures as the 2D floor.
 	var wall := PlaneMesh.new()
 	wall.size = Vector2(9, 4.5)
-	var wall_node := _textured(wall, "wall", Vector3(4.5, 4.5, 1), Vector3(0, 2.0, -3.0))
+	var suffix := "_cold" if cold else ""
+	var wall_node := _textured(wall, "wall" + suffix, Vector3(4.5, 4.5, 1), Vector3(0, 2.0, -3.0))
 	wall_node.rotation.x = PI * 0.5
 	_view.add_child(wall_node)
 	var ground := PlaneMesh.new()
 	ground.size = Vector2(10, 8)
-	_view.add_child(_textured(ground, "stone", Vector3(6, 5, 1), Vector3(0, 0, -0.5)))
+	_view.add_child(_textured(ground, "stone" + suffix, Vector3(6, 5, 1), Vector3(0, 0, -0.5)))
 	var rug := PlaneMesh.new()
 	rug.size = Vector2(3.6, 2.4)
-	_view.add_child(_textured(rug, "rug", Vector3(1, 1, 1), Vector3(0, 0.01, -0.35)))
+	_view.add_child(_textured(rug, "rug" + suffix, Vector3(1, 1, 1), Vector3(0, 0.01, -0.35)))
 
 	# Oval card table: wooden rim, green felt, one thick leg.
 	var rim := CylinderMesh.new()
@@ -667,7 +671,7 @@ func _build_world() -> void:
 
 
 func _build_opponent() -> void:
-	var prefix: String = "goblin" if opp["personality"] == OpponentAI.Personality.CALCULATOR else "rat"
+	var prefix: String = opp["art"]
 	for expr in ["idle", "blink", "look", "smug", "angry", "worried", "tap"]:
 		_portraits[expr] = load(TABLE_ART + "%s_%s.png" % [prefix, expr])
 	_opp_sprite = Sprite3D.new()
@@ -830,15 +834,17 @@ func _move_button_disc() -> void:
 
 # ---------------------------------------------------------------- monster and dealer acting
 
+## Each monster's portrait set has a "tap" frame for its habit (tapping, rattling, flapping).
 func _play_tell(tell: String) -> void:
-	if tell == "tap":
+	if tell == "look_away":
+		_express("look", 1.6)
+	elif tell != "":
+		var sound := "flip" if tell == "flap" else "knock"
 		var tween := create_tween()
 		for i in 5:
 			tween.tween_callback(func() -> void: _express("tap", 0.12))
-			tween.tween_callback(_play.bind("knock"))
+			tween.tween_callback(_play.bind(sound))
 			tween.tween_interval(0.2)
-	elif tell == "look_away":
-		_express("look", 1.6)
 	_flash(_tell_panel)
 
 
@@ -1073,6 +1079,11 @@ func _build_ui() -> void:
 	tag_label.text = "마왕성 %d층 · 텍사스 홀덤 · 블라인드 %d/%d" % [Game.floor_number, SMALL_BLIND, BIG_BLIND]
 	_rules_button = _button(_ui, "족보·규칙", "dark", _on_rules_pressed, Vector2(130, 48))
 	_rules_button.position = Vector2(1000, 12)
+	var music := _button(_ui, Game.music_button_text(), "dark", func() -> void: pass, Vector2(130, 48))
+	music.position = Vector2(862, 12)
+	music.pressed.connect(func() -> void:
+		Game.toggle_music()
+		music.text = Game.music_button_text())
 	_notebook_button = _button(_ui, "버릇 수첩", "dark", _toggle_notebook, Vector2(130, 48))
 	_notebook_button.position = Vector2(1138, 12)
 
@@ -1327,6 +1338,18 @@ func _update_ui() -> void:
 	if phase != Phase.BET:
 		_raise_steps = 0
 	_update_actions()
+	Game.set_tension(_stakes())
+
+
+## How much is on the line right now, 0..1, for the music's tension layer.
+func _stakes() -> float:
+	if betting == null or phase == Phase.RESULT or phase == Phase.TUTORIAL:
+		return 0.0
+	if phase == Phase.SHOWDOWN or betting.stacks[0] == 0 or betting.stacks[1] == 0:
+		return 1.0
+	var smaller := mini(betting.stacks[0], betting.stacks[1]) + betting.pot()
+	var share := float(betting.pot()) / float(maxi(smaller, 1))
+	return clampf(share * 1.6 + street * 0.08, 0.0, 0.85)
 
 
 func _update_notebook() -> void:
