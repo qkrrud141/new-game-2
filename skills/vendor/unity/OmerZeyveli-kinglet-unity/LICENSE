@@ -1,0 +1,38 @@
+MIT License
+
+Copyright (c) 2026 OmerZeyveli
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+This project vendors and adapts third-party MIT-licensed material. Their
+copyright notices and license terms are reproduced verbatim in CREDITS.md and
+in .claude/NOTICE.md, as the MIT License requires.
+
+  - everything-claude-unity (XeldarAlz) — vendored at v1.5.0. Most of .claude/
+    and the repo's scripts/, tests/, docs/, examples/, and templates/ derive
+    from it.
+  - Claude-Code-Game-Studios (Donchitos) — adapted. The design/production
+    agents, commands, and templates derive from it; each carries an inline
+    attribution comment.
+
+provenance.tsv records, per file, which upstream it came from and whether it
+was modified. .claude/NOTICE.md ships into installed projects so the notices
+travel with the copies, as the license requires.

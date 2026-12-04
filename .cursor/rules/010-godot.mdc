@@ -1,0 +1,6 @@
+---
+description: Godot project pointer (Godot projects only)
+globs: **/*.gd,**/*.tscn,**/*.tres,project.godot
+alwaysApply: false
+---
+This is a Godot project. Read `engines/godot/RULES.md` and follow it. Use Godot 4 syntax only if `project.godot` says 4.x. Verify with the headless commands in that file before reporting done.

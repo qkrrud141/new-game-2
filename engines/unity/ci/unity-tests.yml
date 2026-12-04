@@ -1,0 +1,66 @@
+# GameCI Unity Test Runner
+# Action pin and job shape follow official docs:
+#   https://game.ci/docs/github/test-runner
+#   https://github.com/game-ci/documentation/blob/main/docs/03-github/03-test-runner.mdx
+# The docs use game-ci/unity-test-runner@v4. On 2026-12-04 the moving tag v4
+# pointed at the same commit as the latest stable release v4.4.0.
+# Do not use @v5; v5.0.0-beta.1 was a pre-release.
+#
+# License secrets (https://game.ci/docs/github/activation):
+#   Personal (free): UNITY_LICENSE (contents of Unity_lic.ulf), UNITY_EMAIL, UNITY_PASSWORD
+#   Professional:    UNITY_SERIAL, UNITY_EMAIL, UNITY_PASSWORD
+# Add them at GitHub → Settings → Secrets and variables → Actions.
+# Never commit the .ulf file or serial.
+#
+# If this Unity project is not at the repository root, set projectPath
+# (GameCI example: projectPath: path/to/your/project).
+
+name: Unity tests
+
+"on":
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    name: Test Framework (EditMode + PlayMode)
+    runs-on: ubuntu-latest
+    # Needed so the action can publish a Check Run when githubToken is passed
+    # (GameCI "Viewing test results" section).
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-${{ runner.os }}-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: |
+            Library-${{ runner.os }}-
+
+      - uses: game-ci/unity-test-runner@v4
+        id: tests
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          # Professional / Plus licenses: also set UNITY_SERIAL (and you may omit UNITY_LICENSE).
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          # Omit or set to "." when the Unity project is the repo root.
+          # projectPath: path/to/your/project
+          testMode: All
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          # Official default coverage can crash or fail to compile on some Unity 6 projects.
+          coverageEnabled: false
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Test results
+          path: artifacts

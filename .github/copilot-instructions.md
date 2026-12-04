@@ -1,0 +1,1 @@
+Read and follow START_HERE.md, then AGENTS.md, at the start of every session. Detect the engine with `python3 scripts/detect-engine.py` and load only the matching engines/<engine>/RULES.md. Pick skills from skills/INDEX.md. Reply to the user in Korean.

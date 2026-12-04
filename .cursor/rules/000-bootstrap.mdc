@@ -1,0 +1,5 @@
+---
+description: Bootstrap — read START_HERE.md and AGENTS.md every session
+alwaysApply: true
+---
+At the start of every session read `START_HERE.md`, then `AGENTS.md`, without waiting for the user. If `.ai/setup-done` is missing, run first-time setup first. Detect the engine with `python3 scripts/detect-engine.py` and apply only the matching `engines/<engine>/RULES.md`. The `unity-*.mdc` rules in this folder apply to Unity projects only. Pick skills from `skills/INDEX.md`. Reply in Korean.

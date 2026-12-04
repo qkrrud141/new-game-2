@@ -1,0 +1,6 @@
+---
+description: Web game / Node project pointer (web projects only)
+globs: **/*.ts,**/*.tsx,**/*.js,**/*.jsx,package.json
+alwaysApply: false
+---
+For web games and Node projects read `engines/web/RULES.md`. Use only dependencies already in `package.json`. Run the build, the tests and a smoke run before reporting done.

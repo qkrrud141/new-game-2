@@ -1,0 +1,19 @@
+---
+description: Architecture conventions and banned Unity patterns (Unity projects only)
+globs: Assets/**/*.cs,Assets/**/*.asmdef,Packages/**/*.cs,ProjectSettings/**
+alwaysApply: false
+---
+# Architecture and banned patterns
+
+- Prefer small components and composition over one "god" MonoBehaviour.
+- Expose tunable data with `[SerializeField] private` fields, not public fields, unless `docs/PROJECT.md` says otherwise.
+- Cache `GetComponent` results. Do not call `GetComponent`, `Find*`, or allocate with LINQ inside `Update` / `FixedUpdate` / `LateUpdate`.
+- Banned in per-frame code: `FindObjectOfType`, `FindObjectsOfType`, `GameObject.Find`, `FindWithTag` used every frame.
+- Unity null: `== null` / `!= null` on `UnityEngine.Object`. Never `?.` or `??`.
+- Events: subscribe in `OnEnable`, unsubscribe in `OnDisable`.
+- Do not use legacy `Input.GetAxis` / `Input.GetKey` when `com.unity.inputsystem` is installed and active.
+- Do not use `WWW`, `GUIText`, or `OnGUI` for game UI.
+- Do not hide errors with `#pragma warning disable`.
+- Do not hand-edit `.meta` GUIDs or YAML in `.unity` / `.prefab` unless the user asked or a Unity MCP tool made the change.
+- If you rename a serialized field, add `[FormerlySerializedAs("oldName")]`.
+- New gameplay behavior ships with an EditMode or PlayMode test under `Assets/Tests/`.

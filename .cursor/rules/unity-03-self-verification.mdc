@@ -1,0 +1,18 @@
+---
+description: Mandatory compile and test self-verification loop (Unity projects only)
+globs: Assets/**/*.cs,Assets/**/*.asmdef,Packages/**/*.cs,ProjectSettings/**
+alwaysApply: false
+---
+# Mandatory self-verification loop
+
+You verify your own work. Do not ask the human to review code or confirm compilation instead of running this loop. Do not claim the task is done until it is green.
+
+After every C# or test change:
+
+1. Recompile and read the Console (Unity MCP, or Unity CLI `unity recompile` then `unity logs --console` if an Editor is running).
+2. Run EditMode and PlayMode tests with `engines/unity/scripts/run-tests.sh` or `engines/unity/scripts/run-tests.ps1`, or the Unity Test Runner via MCP. Both modes are required.
+3. Parse results: `python3 engines/unity/scripts/parse-test-results.py TestResults/*.xml`. Read `TestResults/*.log` for `error CS` and compiler errors.
+4. Fix compile errors first, then failing tests, then remaining console exceptions. Repeat until green.
+5. If Unity is missing, results XML is missing, tests were skipped, or any test failed, the task is **not done**. Say what ran and what is unverified.
+
+Details: `engines/unity/VERIFY.md`. New features: `engines/unity/skills/add-feature-with-tests.md`. Bug fixes: `engines/unity/skills/fix-bug-loop.md`.

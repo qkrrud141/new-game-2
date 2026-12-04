@@ -1,0 +1,6 @@
+---
+description: Unreal Engine project pointer (Unreal projects only)
+globs: **/*.uproject,Source/**/*.cpp,Source/**/*.h,Source/**/*.Build.cs
+alwaysApply: false
+---
+This is an Unreal Engine project. Read `engines/unreal/RULES.md` and follow it. Check the engine version in the `.uproject` before using any API. Compile and run the automation tests before reporting done.

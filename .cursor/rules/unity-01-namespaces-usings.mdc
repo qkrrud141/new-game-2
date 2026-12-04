@@ -1,0 +1,26 @@
+---
+description: Preserve namespaces and using directives in C# edits (Unity projects only)
+globs: Assets/**/*.cs,Assets/**/*.asmdef,Packages/**/*.cs,ProjectSettings/**
+alwaysApply: false
+---
+# Namespaces and using preservation
+
+Adapted from scoyoc5/unity-ai-agent-rules (https://github.com/scoyoc5/unity-ai-agent-rules), MIT, Copyright (c) 2026 John V. See docs/licenses/scoyoc5-LICENSE.txt. Extended by this starter kit.
+
+- **Never remove a `using` directive** unless you have checked that nothing in the file uses it. If you're unsure, keep it. An unused using is a warning; a missing one breaks compilation.
+- When you add code, add the `using` lines it needs at the top of the file:
+  - `List<T>`, `Dictionary<K,V>` → `using System.Collections.Generic;`
+  - `IEnumerator` (coroutines) → `using System.Collections;`
+  - LINQ → `using System.Linq;` (avoid it in per-frame code because it allocates)
+  - `ObjectPool<T>` → `using UnityEngine.Pool;`
+  - `SceneManager` → `using UnityEngine.SceneManagement;`
+  - `InputAction`, `Keyboard.current` → `using UnityEngine.InputSystem;`
+  - TextMeshPro → `using TMPro;`
+  - uGUI `Image`, `Button` → `using UnityEngine.UI;`
+  - UI Toolkit → `using UnityEngine.UIElements;`
+  - `NavMeshAgent` → `using UnityEngine.AI;`
+  - `[FormerlySerializedAs]` → `using UnityEngine.Serialization;`
+  - Editor APIs → `using UnityEditor;`, only in an `Editor/` folder or editor asmdef, or wrapped in `#if UNITY_EDITOR`.
+- Keep the file's existing namespace. New files use the project root namespace from `docs/PROJECT.md` (for example `MyGame.Player`).
+- Watch for name clashes: `UnityEngine.Random` vs `System.Random`, and `UnityEngine.Object` vs `System.Object`. When both namespaces are imported, add an alias (`using Random = UnityEngine.Random;`) or use the fully qualified name.
+- Before you finish, list every type in the file that comes from a non-default namespace and confirm its `using` is there.
