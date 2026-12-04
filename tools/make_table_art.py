@@ -472,11 +472,205 @@ def surfaces():
     save(cold.crop((60, 70, 132, 114)), "rug_cold")
 
 
+# ------------------------------------------------------------------ 3D table props
+
+
+def felt_top():
+    """The felt seen from above: oval cloth, shadow under the rail, gold betting line, pot ring."""
+    import math
+    import random
+    w, h = 192, 130
+    rnd = random.Random(7)
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    px = img.load()
+    base = [hexc("1f5a3c"), hexc("1b5034"), hexc("236444"), hexc("1d5538")]
+    cx, cy = (w - 1) / 2, (h - 1) / 2
+    for y in range(h):
+        for x in range(w):
+            d = math.hypot((x - cx) / (w / 2), (y - cy) / (h / 2))
+            if d > 1.0:
+                continue
+            c = base[0] if rnd.random() > 0.18 else rnd.choice(base[1:])
+            if d > 0.93:
+                c = shade(c, -0.45)
+            elif d > 0.88:
+                c = shade(c, -0.22)
+            else:
+                c = shade(c, 0.06 * (1 - d))
+            px[x, y] = c
+    d = ImageDraw.Draw(img)
+    gold = hexc("c9a24a")
+    gold_dim = hexc("8d7136")
+    # betting line: a thin gold oval with a darker inner twin
+    for k, col in ((0.80, gold), (0.765, gold_dim)):
+        rx, ry = w / 2 * k, h / 2 * k
+        d.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), outline=col, width=2)
+    # pot ring with two little horns
+    pcx, pcy = 96, 91
+    for r, col in ((17, gold), (13, gold_dim)):
+        d.ellipse((pcx - r, pcy - r * 0.7, pcx + r, pcy + r * 0.7), outline=col, width=2)
+    for side in (-1, 1):
+        hx = pcx + side * 12
+        d.line((hx, pcy - 10, hx + side * 4, pcy - 15), fill=gold, width=2)
+    # suit pips on the line, left and right
+    pips = {
+        "spade": ["..#..", ".###.", "#####", "..#..", ".###."],
+        "heart": [".#.#.", "#####", "#####", ".###.", "..#.."],
+        "diamond": ["..#..", ".###.", "#####", ".###.", "..#.."],
+        "club": [".###.", ".###.", "#####", "#####", "..#.."],
+    }
+    def pip(name, x0, y0, col):
+        for yy, row in enumerate(pips[name]):
+            for xx, ch in enumerate(row):
+                if ch == "#":
+                    px[x0 + xx, y0 + yy] = col
+    pip("spade", 24, 56, gold)
+    pip("heart", 24, 68, hexc("b8483a"))
+    pip("diamond", 163, 56, hexc("b8483a"))
+    pip("club", 163, 68, gold)
+    save(img, "felt_top")
+
+
+def flame(d, x, y, frame, cold=False, tall=5):
+    outer = hexc("4a8cff") if cold else hexc("e8642a")
+    mid = hexc("8fd0ff") if cold else hexc("ffb43a")
+    core = hexc("eefaff") if cold else hexc("fff4c4")
+    sway = (0, 1, -1)[frame % 3]
+    t = tall + (1 if frame == 1 else 0)
+    d.rectangle((x - 1, y - t + 2, x + 1, y), fill=outer)
+    d.rectangle((x + sway - 1 if sway < 0 else x, y - t, x + sway if sway > 0 else x, y - t + 2), fill=outer)
+    d.rectangle((x, y - t + 2, x, y - 1), fill=mid)
+    d.point((x, y - 1), fill=core)
+
+
+def candles():
+    wax, wax_dark, wax_light = hexc("e9dcc0"), hexc("b9a888"), hexc("fff6e2")
+    for frame in range(3):
+        img = Image.new("RGBA", (24, 30), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        # brass dish
+        d.ellipse((1, 24, 22, 29), fill=GOLD_DARK)
+        d.ellipse((2, 24, 21, 27), fill=GOLD)
+        d.line((5, 25, 17, 25), fill=hexc("f2d58a"))
+        for x0, height, wick in ((4, 10, 0), (9, 16, 1), (16, 7, 2)):
+            top = 25 - height
+            d.rectangle((x0, top, x0 + 3, 25), fill=wax)
+            d.line((x0 + 3, top + 1, x0 + 3, 25), fill=wax_dark)
+            d.line((x0, top, x0, top + height // 2), fill=wax_light)
+            d.point((x0 + 1, top + 2), fill=wax_light)
+            d.line((x0 + 2, top, x0 + 2, top + 3 + wick), fill=wax_light)  # drip
+            d.point((x0 + 1, top - 1), fill=INK)
+            flame(d, x0 + 1, top - 2, frame + wick)
+        save(outline(img, OUTLINE), f"candle_{frame}")
+
+
+def torches():
+    for cold in (False, True):
+        for frame in range(3):
+            img = Image.new("RGBA", (12, 26), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            d.rectangle((4, 12, 7, 25), fill=hexc("5a3d26"))
+            d.line((5, 12, 5, 25), fill=hexc("7d5838"))
+            d.rectangle((2, 10, 9, 13), fill=hexc("3a3440"))
+            d.rectangle((2, 20, 9, 21), fill=hexc("3a3440"))
+            d.line((3, 10, 8, 10), fill=hexc("6a6470"))
+            # big flame
+            outer = hexc("3f7cf0") if cold else hexc("d8501f")
+            mid = hexc("8fd0ff") if cold else hexc("ffa83a")
+            core = hexc("eefaff") if cold else hexc("fff2b8")
+            sway = (0, 1, -1)[frame]
+            d.ellipse((2, 3, 9, 11), fill=outer)
+            d.polygon([(3 + sway, 4), (6 + sway, -1 + (frame == 1)), (8 + sway, 4)], fill=outer)
+            d.ellipse((4, 5, 7, 10), fill=mid)
+            d.rectangle((5, 7, 6, 9), fill=core)
+            save(outline(img, OUTLINE), f"torch{'_cold' if cold else ''}_{frame}")
+
+
+def goblet():
+    img = Image.new("RGBA", (12, 16), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.polygon([(1, 1), (10, 1), (9, 6), (7, 8), (4, 8), (2, 6)], fill=GOLD)
+    d.line((2, 1, 9, 1), fill=hexc("7a1a24"))
+    d.line((3, 2, 8, 2), fill=hexc("a8283a"))
+    d.line((2, 3, 3, 6), fill=hexc("f2d58a"))
+    d.rectangle((5, 8, 6, 12), fill=GOLD_DARK)
+    d.rectangle((2, 13, 9, 14), fill=GOLD)
+    d.point((7, 4), fill=hexc("c23b3b"))  # a ruby
+    save(outline(img, OUTLINE), "goblet")
+
+
+def skull_prop():
+    img = Image.new("RGBA", (14, 12), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    bone, bone_dark = hexc("e6dcc2"), hexc("a89c80")
+    d.ellipse((1, 0, 12, 9), fill=bone)
+    d.rectangle((3, 7, 10, 11), fill=bone)
+    d.rectangle((3, 4, 5, 6), fill=INK)
+    d.rectangle((8, 4, 10, 6), fill=INK)
+    d.point((6, 7), fill=INK)
+    d.point((7, 7), fill=INK)
+    for x in (4, 6, 8):
+        d.point((x, 10), fill=bone_dark)
+    d.line((11, 2, 12, 6), fill=bone_dark)
+    save(outline(img, OUTLINE), "skull")
+
+
+def banners():
+    for cold in (False, True):
+        cloth = hexc("2b3f7a") if cold else hexc("8a1f2a")
+        cloth_dark = shade(cloth, -0.35)
+        img = Image.new("RGBA", (22, 46), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rectangle((0, 0, 21, 2), fill=hexc("5a3d26"))
+        d.point((0, 1), fill=GOLD)
+        d.point((21, 1), fill=GOLD)
+        d.polygon([(2, 3), (19, 3), (19, 44), (11, 37), (2, 44)], fill=cloth)
+        d.line((2, 3, 2, 44), fill=GOLD_DARK)
+        d.line((19, 3, 19, 44), fill=GOLD_DARK)
+        for x in range(4, 18, 4):
+            d.line((x, 4, x, 36), fill=cloth_dark)
+        # horned skull crest
+        d.ellipse((6, 13, 15, 22), fill=GOLD)
+        d.rectangle((8, 20, 13, 24), fill=GOLD)
+        d.rectangle((8, 16, 9, 18), fill=cloth_dark)
+        d.rectangle((12, 16, 13, 18), fill=cloth_dark)
+        d.line((6, 14, 4, 9), fill=GOLD)
+        d.line((15, 14, 17, 9), fill=GOLD)
+        d.line((5, 8, 4, 9), fill=GOLD)
+        d.line((16, 8, 17, 9), fill=GOLD)
+        d.line((4, 28, 17, 28), fill=GOLD_DARK)
+        save(outline(img, OUTLINE), "banner_cold" if cold else "banner")
+
+
+def eyes_and_dust():
+    for name, col in (("eyes", hexc("ffd84a")), ("eyes_red", hexc("ff4a3a"))):
+        img = Image.new("RGBA", (8, 2), (0, 0, 0, 0))
+        for x in (0, 1, 6, 7):
+            img.putpixel((x, 0), col)
+            img.putpixel((x, 1), shade(col, -0.3))
+        save(img, name)
+    dust = Image.new("RGBA", (4, 4), (0, 0, 0, 0))
+    for (x, y), a in {(1, 1): 255, (2, 1): 200, (1, 2): 200, (2, 2): 160}.items():
+        dust.putpixel((x, y), (255, 236, 200, a))
+    save(dust, "dust")
+
+
+def props():
+    felt_top()
+    candles()
+    torches()
+    goblet()
+    skull_prop()
+    banners()
+    eyes_and_dust()
+
+
 def main():
     ui_skin()
     cards()
     portraits()
     surfaces()
+    props()
     print("table art written to", OUT)
 
 

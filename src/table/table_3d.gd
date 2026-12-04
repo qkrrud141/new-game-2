@@ -23,9 +23,18 @@ const OPPONENT_THINK_TIME := 0.9
 const GUIDED_HANDS := 2
 const TILT_POT := 8
 const POT_HOME := Vector2(0.0, -0.02)
-const PLAYER_PILE := Vector2(-0.72, 0.22)
+const PLAYER_PILE := Vector2(-0.3, 0.3)
 const OPP_PILE := Vector2(0.98, -0.72)
 const BASE_FOV := 48.0
+const TABLE_Y := 0.835
+const CHIP_H := 0.014
+const CHIPS_PER_STACK := 6
+const CHIP_PLAYER := [Color("c23b3b"), Color("e9dcc0")]
+const CHIP_OPP := [Color("3a5ea8"), Color("2e2836")]
+const CHIP_POT := [Color("c23b3b"), Color("3a5ea8"), Color("e9dcc0"), Color("d6a447")]
+const STACK_SPOTS := [Vector2(0, 0), Vector2(0.074, 0), Vector2(-0.074, 0), Vector2(0.037, -0.062), Vector2(-0.037, -0.062), Vector2(0.037, 0.062), Vector2(-0.037, 0.062), Vector2(0.111, -0.062), Vector2(-0.111, -0.062), Vector2(0.111, 0.062), Vector2(-0.111, 0.062), Vector2(0.148, 0), Vector2(-0.148, 0), Vector2(0, -0.124), Vector2(0, 0.124)]
+const LAMP_WARM := Color(1.0, 0.8, 0.55)
+const LAMP_HOT := Color(1.0, 0.42, 0.3)
 const TABLE_ART := "res://assets/table/"
 
 const COLOR_TEXT := Color("ede6d8")
@@ -91,11 +100,23 @@ var _view: SubViewport
 var _camera: Camera3D
 var _opp_sprite: Sprite3D
 var _dealer_root: Sprite3D
-var _pot_mesh: MeshInstance3D
+var _pot_mesh: Node3D
 var _pot_x := POT_HOME.x
 var _pot_z := POT_HOME.y
-var _player_pile: MeshInstance3D
-var _opp_pile: MeshInstance3D
+var _player_pile: Node3D
+var _opp_pile: Node3D
+var _env: Environment
+var _lamp: OmniLight3D
+var _lamp_parts: Array[Node3D] = []
+var _candle_light: OmniLight3D
+var _torch_lights: Array[OmniLight3D] = []
+var _flickers: Array = []  # [Sprite3D, frames: Array[Texture2D], fps, phase]
+var _eyes: Array = []  # [Sprite3D, blink timer, appears at mood]
+var _vignette: TextureRect
+var _mood := 0.0
+var _time := 0.0
+var _chip_mesh: CylinderMesh
+var _chip_materials := {}
 var _sfx_players := {}
 var _portraits := {}
 var _base_expression := "idle"
@@ -596,41 +617,53 @@ func _build_world() -> void:
 	world_env.environment = env
 	_view.add_child(world_env)
 
-	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0, 2.4, -0.4)
-	lamp.light_color = Color(1.0, 0.8, 0.55)
-	lamp.light_energy = 2.4
-	lamp.omni_range = 4.5
-	lamp.shadow_enabled = true
-	_view.add_child(lamp)
+	var cold: bool = Game.floor_data()["cold"]
+	var suffix := "_cold" if cold else ""
+	_env = env
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.05, 0.04, 0.08) if not cold else Color(0.03, 0.05, 0.09)
+	env.fog_density = 0.09
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.1
+
+	# The hanging lamp over the table swings a little, so every shadow breathes.
+	_lamp = OmniLight3D.new()
+	_lamp.position = Vector3(0, 2.4, -0.4)
+	_lamp.light_color = LAMP_WARM
+	_lamp.light_energy = 2.4
+	_lamp.omni_range = 4.5
+	_lamp.shadow_enabled = true
+	_view.add_child(_lamp)
 	var shade := CylinderMesh.new()
 	shade.top_radius = 0.08
 	shade.bottom_radius = 0.32
 	shade.height = 0.22
-	_view.add_child(_mesh(shade, Color(0.2, 0.32, 0.22), Vector3(0, 2.55, -0.4)))
-	_view.add_child(_mesh(_sphere(0.08), Color(1.0, 0.88, 0.6), Vector3(0, 2.42, -0.4), true))
-	var torch_glow := OmniLight3D.new()
-	torch_glow.position = Vector3(-2.6, 2.0, -2.6)
-	var cold: bool = Game.floor_data()["cold"]
-	torch_glow.light_color = Color(0.4, 0.65, 1.0) if cold else Color(1.0, 0.55, 0.3)
-	torch_glow.light_energy = 1.4
-	torch_glow.omni_range = 3.0
-	_view.add_child(torch_glow)
-	var torch_glow2 := torch_glow.duplicate() as OmniLight3D
-	torch_glow2.position = Vector3(2.6, 2.0, -2.6)
-	_view.add_child(torch_glow2)
-
-	_camera = Camera3D.new()
-	_camera.position = Vector3(0, 1.62, 1.6)
-	_camera.fov = BASE_FOV
-	_view.add_child(_camera)
-	_camera.look_at(Vector3(0, 1.0, -0.75))
-	_camera.current = true
+	_lamp_parts.append(_mesh(shade, Color(0.2, 0.32, 0.22), Vector3(0, 2.55, -0.4)))
+	_lamp_parts.append(_mesh(_sphere(0.08), Color(1.0, 0.88, 0.6), Vector3(0, 2.42, -0.4), true))
+	# A faint cone of light under the lamp, with dust drifting through it.
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.14
+	cone.bottom_radius = 1.2
+	cone.height = 1.6
+	cone.radial_segments = 24
+	cone.cap_top = false
+	cone.cap_bottom = false
+	var beam := MeshInstance3D.new()
+	beam.mesh = cone
+	beam.scale = Vector3(1, 1, 0.72)
+	beam.position = Vector3(0, 2.42 - 0.8, -0.4)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.material_override = _glow_material(Color(1.0, 0.86, 0.6, 0.045))
+	_lamp_parts.append(beam)
+	for part in _lamp_parts:
+		_view.add_child(part)
+	_view.add_child(_dust())
 
 	# Room: brick back wall and stone floor, with the same textures as the 2D floor.
 	var wall := PlaneMesh.new()
 	wall.size = Vector2(9, 4.5)
-	var suffix := "_cold" if cold else ""
 	var wall_node := _textured(wall, "wall" + suffix, Vector3(4.5, 4.5, 1), Vector3(0, 2.0, -3.0))
 	wall_node.rotation.x = PI * 0.5
 	_view.add_child(wall_node)
@@ -640,34 +673,174 @@ func _build_world() -> void:
 	var rug := PlaneMesh.new()
 	rug.size = Vector2(3.6, 2.4)
 	_view.add_child(_textured(rug, "rug" + suffix, Vector3(1, 1, 1), Vector3(0, 0.01, -0.35)))
+	for side in [-1.0, 1.0]:
+		var pillar := BoxMesh.new()
+		pillar.size = Vector3(0.5, 3.4, 0.5)
+		_view.add_child(_textured(pillar, "stone" + suffix, Vector3(1, 3, 1), Vector3(side * 2.75, 1.7, -2.45)))
+		var plinth := BoxMesh.new()
+		plinth.size = Vector3(0.64, 0.16, 0.64)
+		_view.add_child(_textured(plinth, "stone" + suffix, Vector3(1, 0.3, 1), Vector3(side * 2.75, 0.08, -2.45)))
+		_view.add_child(_prop_sprite("banner" + suffix, 0.021, Vector3(side * 1.08, 1.98, -2.97)))
+		var torch := _prop_sprite("torch" + suffix + "_0", 0.02, Vector3(side * 2.05, 1.95, -2.95))
+		_view.add_child(torch)
+		_flickers.append([torch, _frames("torch" + suffix + "_", 3), 7.0, randf() * 3.0])
+	for i in 2:
+		var glow := OmniLight3D.new()
+		glow.position = Vector3(-2.05 if i == 0 else 2.05, 2.1, -2.7)
+		glow.light_color = Color(0.4, 0.65, 1.0) if cold else Color(1.0, 0.55, 0.3)
+		glow.light_energy = 1.4
+		glow.omni_range = 3.0
+		_view.add_child(glow)
+		_torch_lights.append(glow)
+	# Spectators: eyes in the dark that multiply as the stakes rise.
+	var eye_spots := [[Vector3(-2.25, 0.62, -2.6), 0.0], [Vector3(2.35, 0.95, -2.75), 0.15], [Vector3(-2.6, 1.35, -2.8), 0.35], [Vector3(1.75, 0.5, -2.85), 0.5], [Vector3(-1.85, 1.0, -2.9), 0.65], [Vector3(2.62, 1.45, -2.7), 0.8]]
+	for spot in eye_spots:
+		var eye := _prop_sprite("eyes_red" if spot[1] >= 0.5 else "eyes", 0.018, spot[0])
+		eye.modulate.a = 0.0
+		_view.add_child(eye)
+		_eyes.append([eye, randf_range(1.0, 4.0), spot[1]])
 
-	# Oval card table: wooden rim, green felt, one thick leg.
-	var rim := CylinderMesh.new()
-	rim.top_radius = 1.32
-	rim.bottom_radius = 1.26
-	rim.height = 0.1
-	var rim_node := _textured(rim, "wood", Vector3(6, 1, 1), Vector3(0, 0.78, -0.35))
-	rim_node.scale = Vector3(1, 1, 0.68)
-	_view.add_child(rim_node)
-	var felt := CylinderMesh.new()
-	felt.top_radius = 1.2
-	felt.bottom_radius = 1.2
-	felt.height = 0.03
-	var felt_node := _textured(felt, "felt", Vector3(5, 5, 1), Vector3(0, 0.82, -0.35))
-	felt_node.scale = Vector3(1, 1, 0.68)
+	_camera = Camera3D.new()
+	_camera.position = Vector3(0, 1.62, 1.6)
+	_camera.fov = BASE_FOV
+	_view.add_child(_camera)
+	_camera.look_at(Vector3(0, 1.0, -0.75))
+	_camera.current = true
+
+	# Oval card table: wooden skirt with brass studs, padded leather rail, printed felt.
+	var skirt := CylinderMesh.new()
+	skirt.top_radius = 1.34
+	skirt.bottom_radius = 1.24
+	skirt.height = 0.16
+	skirt.radial_segments = 48
+	var skirt_node := _textured(skirt, "wood", Vector3(8, 1, 1), Vector3(0, 0.75, -0.35))
+	skirt_node.scale = Vector3(1, 1, 0.68)
+	_view.add_child(skirt_node)
+	var felt := PlaneMesh.new()
+	felt.size = Vector2(2.4, 1.632)
+	var felt_node := _textured(felt, "felt_top", Vector3(1, 1, 1), Vector3(0, TABLE_Y, -0.35))
+	(felt_node.material_override as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	(felt_node.material_override as StandardMaterial3D).texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_view.add_child(felt_node)
+	var rail := TorusMesh.new()
+	rail.inner_radius = 1.14
+	rail.outer_radius = 1.34
+	rail.rings = 48
+	rail.ring_segments = 10
+	var rail_node := _mesh(rail, Color(0.27, 0.075, 0.085), Vector3(0, TABLE_Y + 0.02, -0.35))
+	rail_node.scale = Vector3(1, 0.5, 0.68)
+	(rail_node.material_override as StandardMaterial3D).roughness = 0.38
+	(rail_node.material_override as StandardMaterial3D).metallic_specular = 0.7
+	_view.add_child(rail_node)
+	for i in 30:
+		var angle := TAU * i / 30.0
+		var stud := _mesh(_sphere(0.022), Color(0.85, 0.64, 0.28), Vector3(cos(angle) * 1.33, 0.76, -0.35 + sin(angle) * 1.33 * 0.68))
+		(stud.material_override as StandardMaterial3D).roughness = 0.25
+		_view.add_child(stud)
 	var leg := CylinderMesh.new()
 	leg.top_radius = 0.16
 	leg.bottom_radius = 0.34
-	leg.height = 0.76
-	_view.add_child(_textured(leg, "wood", Vector3(2, 1, 1), Vector3(0, 0.38, -0.35)))
+	leg.height = 0.7
+	_view.add_child(_textured(leg, "wood", Vector3(2, 1, 1), Vector3(0, 0.35, -0.35)))
 
-	_pot_mesh = _mesh(_chip_cylinder(0.1), COLOR_RED, Vector3(POT_HOME.x, 0.85, POT_HOME.y))
+	# Things on the table: a candle cluster by the monster and a goblet.
+	var candles := _prop_sprite("candle_0", 0.0085, Vector3(1.0, TABLE_Y + 0.13, -0.36))
+	_view.add_child(candles)
+	_flickers.append([candles, _frames("candle_", 3), 6.0, 0.0])
+	_candle_light = OmniLight3D.new()
+	_candle_light.position = Vector3(1.0, TABLE_Y + 0.32, -0.28)
+	_candle_light.light_color = Color(1.0, 0.7, 0.4)
+	_candle_light.light_energy = 1.0
+	_candle_light.omni_range = 1.6
+	_view.add_child(_candle_light)
+	_view.add_child(_prop_sprite("goblet", 0.0125, Vector3(-1.02, TABLE_Y + 0.1, -0.5)))
+
+	_chip_mesh = CylinderMesh.new()
+	_chip_mesh.top_radius = 0.033
+	_chip_mesh.bottom_radius = 0.033
+	_chip_mesh.height = CHIP_H
+	_chip_mesh.radial_segments = 12
+	_chip_mesh.rings = 1
+	_pot_mesh = Node3D.new()
 	_view.add_child(_pot_mesh)
-	_player_pile = _mesh(_chip_cylinder(0.09), COLOR_BRASS, Vector3(PLAYER_PILE.x, 0.85, PLAYER_PILE.y))
+	_player_pile = Node3D.new()
 	_view.add_child(_player_pile)
-	_opp_pile = _mesh(_chip_cylinder(0.09), Color(0.36, 0.5, 0.8), Vector3(OPP_PILE.x, 0.85, OPP_PILE.y))
+	_opp_pile = Node3D.new()
 	_view.add_child(_opp_pile)
+
+	_vignette = TextureRect.new()
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(0, 0, 0, 0))
+	gradient.set_color(1, Color(0.02, 0.0, 0.02, 0.85))
+	gradient.add_point(0.55, Color(0, 0, 0, 0))
+	var vignette_texture := GradientTexture2D.new()
+	vignette_texture.gradient = gradient
+	vignette_texture.fill = GradientTexture2D.FILL_RADIAL
+	vignette_texture.fill_from = Vector2(0.5, 0.5)
+	vignette_texture.fill_to = Vector2(1.08, 1.08)
+	_vignette.texture = vignette_texture
+	_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vignette.modulate.a = 0.6
+	layer.add_child(_vignette)
+
+
+func _prop_sprite(texture_name: String, pixel_size: float, at: Vector3) -> Sprite3D:
+	var sprite := Sprite3D.new()
+	sprite.texture = load(TABLE_ART + texture_name + ".png")
+	sprite.pixel_size = pixel_size
+	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	sprite.shaded = false
+	sprite.position = at
+	return sprite
+
+
+func _frames(prefix: String, count: int) -> Array[Texture2D]:
+	var frames: Array[Texture2D] = []
+	for i in count:
+		frames.append(load(TABLE_ART + "%s%d.png" % [prefix, i]))
+	return frames
+
+
+func _glow_material(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_color = color
+	return material
+
+
+func _dust() -> CPUParticles3D:
+	var dust := CPUParticles3D.new()
+	dust.amount = 36
+	dust.lifetime = 9.0
+	dust.preprocess = 9.0
+	dust.position = Vector3(0, 1.55, -0.45)
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dust.emission_box_extents = Vector3(0.9, 0.55, 0.5)
+	dust.direction = Vector3(0, 1, 0)
+	dust.spread = 180.0
+	dust.initial_velocity_min = 0.01
+	dust.initial_velocity_max = 0.04
+	dust.gravity = Vector3(0, -0.006, 0)
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	fade.add_point(0.3, Color(1, 0.92, 0.75, 0.55))
+	fade.add_point(0.7, Color(1, 0.92, 0.75, 0.55))
+	dust.color_ramp = fade
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.016, 0.016)
+	var material := _glow_material(Color(1, 1, 1, 1))
+	material.vertex_color_use_as_albedo = true
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	quad.material = material
+	dust.mesh = quad
+	return dust
 
 
 func _build_opponent() -> void:
@@ -715,6 +888,7 @@ func _play(key: String) -> void:
 func _process(delta: float) -> void:
 	if not _opp_sprite:
 		return
+	_animate_world(delta)
 	if _expression_lock > 0.0:
 		_expression_lock -= delta
 		if _expression_lock <= 0.0:
@@ -725,6 +899,36 @@ func _process(delta: float) -> void:
 		_opp_sprite.texture = _portraits["blink"]
 		_expression_lock = 0.13
 		_blink_timer = randf_range(2.2, 4.0)
+
+
+## Flames, the swinging lamp, breathing monster and a room that darkens as the pot grows.
+func _animate_world(delta: float) -> void:
+	_time += delta
+	_mood = move_toward(_mood, _stakes(), delta * 0.6)
+	for flicker in _flickers:
+		var frames: Array = flicker[1]
+		flicker[0].texture = frames[int(_time * flicker[2] + flicker[3]) % frames.size()]
+	var swing := sin(_time * 0.7) * 0.05
+	for part in _lamp_parts:
+		part.position.x = swing
+	_lamp.position.x = swing
+	var jitter := sin(_time * 11.0) * 0.5 + sin(_time * 17.3) * 0.5
+	_lamp.light_color = LAMP_WARM.lerp(LAMP_HOT, _mood * 0.7)
+	_lamp.light_energy = lerpf(2.4, 2.0, _mood) + jitter * 0.04
+	_candle_light.light_energy = 1.0 + jitter * 0.18
+	for torch in _torch_lights:
+		torch.light_energy = 1.4 + sin(_time * 9.0 + torch.position.x) * 0.15
+	_env.ambient_light_energy = lerpf(0.55, 0.28, _mood)
+	_vignette.modulate.a = lerpf(0.6, 1.0, _mood)
+	_opp_sprite.scale = Vector3(1.0, 1.0 + sin(_time * 2.1) * 0.012, 1.0)
+	for eye in _eyes:
+		var sprite: Sprite3D = eye[0]
+		var wanted := 1.0 if _mood + 0.08 >= eye[2] else 0.0
+		sprite.modulate.a = move_toward(sprite.modulate.a, wanted, delta * 1.5)
+		eye[1] -= delta
+		if eye[1] <= 0.0:
+			sprite.visible = not sprite.visible
+			eye[1] = 0.14 if not sprite.visible else randf_range(2.0, 5.0)
 
 
 ## Shows a facial expression for `seconds`, then returns to the base face.
@@ -916,7 +1120,10 @@ func _dealer_deal_motion(times: int) -> void:
 ## A chip flies from the bettor's pile into the pot.
 func _toss_chip(seat: int) -> void:
 	var from := PLAYER_PILE if seat == 0 else OPP_PILE
-	var chip := _mesh(_chip_cylinder(0.05), COLOR_BRASS if seat == 0 else Color(0.36, 0.5, 0.8), Vector3(from.x, 0.9, from.y))
+	var chip := MeshInstance3D.new()
+	chip.mesh = _chip_mesh
+	chip.material_override = _chip_material((CHIP_PLAYER if seat == 0 else CHIP_OPP)[0])
+	chip.position = Vector3(from.x, 0.9, from.y)
 	_view.add_child(chip)
 	var tween := create_tween().set_parallel(true)
 	tween.tween_property(chip, "position:x", _pot_x, 0.3)
@@ -962,32 +1169,53 @@ func _camera_shake() -> void:
 
 func _update_pot_visual() -> void:
 	var pot := betting.pot() if betting and phase != Phase.RESULT else 0
-	_set_pile(_pot_mesh, pot, Vector2(_pot_x, _pot_z))
+	_set_pile(_pot_mesh, pot, Vector2(_pot_x, _pot_z), CHIP_POT)
 	_pot_mesh.visible = pot > 0
 	var shown := _shown_stacks()
-	_set_pile(_player_pile, shown[0], PLAYER_PILE)
-	_set_pile(_opp_pile, shown[1], OPP_PILE)
+	_set_pile(_player_pile, shown[0], PLAYER_PILE, CHIP_PLAYER)
+	_set_pile(_opp_pile, shown[1], OPP_PILE, CHIP_OPP)
 
 
-func _set_pile(node: MeshInstance3D, chips: int, at: Vector2) -> void:
-	var cylinder := node.mesh as CylinderMesh
-	cylinder.height = clampf(0.006 * chips, 0.01, 0.3)
-	node.position = Vector3(at.x, 0.835 + cylinder.height * 0.5, at.y)
+## Builds a cluster of real chip stacks: one chip per soul chip, six to a stack.
+func _set_pile(node: Node3D, chips: int, at: Vector2, colors: Array) -> void:
+	node.position = Vector3(at.x, TABLE_Y, at.y)
+	if node.get_meta("chips", -1) == chips and node.get_meta("colors", []) == colors:
+		return
+	node.set_meta("chips", chips)
+	node.set_meta("colors", colors)
+	for child in node.get_children():
+		child.queue_free()
+	var per_stack := maxi(CHIPS_PER_STACK, ceili(float(chips) / STACK_SPOTS.size()))
+	var stacks := ceili(float(chips) / per_stack)
+	var noise := 17
+	for s in stacks:
+		var in_stack := mini(per_stack, chips - s * per_stack)
+		var spot: Vector2 = STACK_SPOTS[s]
+		var color: Color = colors[s % colors.size()]
+		for k in in_stack:
+			noise = (noise * 1103 + 12345) % 9973
+			var chip := MeshInstance3D.new()
+			chip.mesh = _chip_mesh
+			chip.material_override = _chip_material(color.darkened(0.18) if k % 2 == 1 else color)
+			var wobble := Vector2(float(noise % 7) - 3.0, float(noise % 5) - 2.0) * 0.0018
+			chip.position = Vector3(spot.x + wobble.x, CHIP_H * (k + 0.5), spot.y + wobble.y)
+			node.add_child(chip)
+
+
+func _chip_material(color: Color) -> StandardMaterial3D:
+	var key := color.to_html()
+	if not _chip_materials.has(key):
+		var material := StandardMaterial3D.new()
+		material.albedo_color = color
+		material.roughness = 0.5
+		_chip_materials[key] = material
+	return _chip_materials[key]
 
 
 func _shown_stacks() -> Array[int]:
 	if betting and phase != Phase.RESULT:
 		return [betting.stacks[0], betting.stacks[1]]
 	return [player_stack, opp_stack]
-
-
-func _chip_cylinder(radius: float) -> CylinderMesh:
-	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = radius
-	cylinder.bottom_radius = radius
-	cylinder.height = 0.02
-	cylinder.radial_segments = 10
-	return cylinder
 
 
 func _mesh(mesh: Mesh, color: Color, at: Vector3, glow: bool = false) -> MeshInstance3D:
