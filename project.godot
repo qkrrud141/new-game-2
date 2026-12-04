@@ -19,9 +19,19 @@ Game="*res://src/autoload/game.gd"
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
+window/stretch/aspect="keep"
+window/handheld/orientation=0
+
+[gui]
+
+theme/custom_font="res://assets/fonts/NotoSansKR-Subset.otf"
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=true
 
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.078, 0.067, 0.059, 1)

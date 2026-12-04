@@ -18,6 +18,21 @@ func _initialize() -> void:
 	change_scene_to_file("res://scenes/floor_2d.tscn")
 	await _frames(10)
 	_check(current_scene != null and current_scene.name == "Floor2D", "floor scene loaded")
+	# A script parse error still leaves a bare Floor2D node, so check the script actually ran.
+	_check(current_scene != null and current_scene.get("player") != null, "floor script ran (player exists)")
+
+	# Tap on the goblin's table: the player should walk over and sit down by itself.
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	tap.position = Vector2(400, 330)
+	tap.global_position = tap.position
+	root.push_input(tap, true)  # viewport coordinates; the headless window is only 64x64
+	await _seconds(3.5)
+	_check(current_scene != null and current_scene.name == "Table3D", "tap on a table walks there and sits down")
+	if current_scene != null and current_scene.name == "Table3D":
+		current_scene._leave_button.pressed.emit()
+		await _seconds(1.5)
 
 	game.enter_table("goblin", Vector2(400, 420))
 	await _seconds(1.5)

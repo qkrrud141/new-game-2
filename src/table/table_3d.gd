@@ -15,6 +15,8 @@ const COLOR_BRASS := Color("d4a24c")
 const COLOR_GOLD := Color("f0c66e")
 const COLOR_RED := Color("e2553a")
 const COLOR_PANEL := Color(0.08, 0.067, 0.06, 0.92)
+## Bundled so Korean text and card suits also render on the web and on phones (no system fonts there).
+const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
 
 var opp: Dictionary
 var ai: OpponentAI
@@ -359,7 +361,9 @@ func _make_card(card: int, face_up: bool, shown_to_both: bool) -> Node3D:
 	var label := Label3D.new()
 	label.name = "Face"
 	label.text = Poker3.card_label(card)
-	label.font_size = 80
+	label.font = UI_FONT
+	# "♥10" is one character longer than the rest; shrink it to stay on the card.
+	label.font_size = 64 if label.text.length() > 2 else 80
 	label.pixel_size = 0.0012
 	label.outline_size = 0
 	label.modulate = Color(0.75, 0.1, 0.08) if Poker3.is_red(card) else Color(0.08, 0.07, 0.06)
@@ -465,6 +469,7 @@ func _build_ui() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var theme := Theme.new()
+	theme.default_font = UI_FONT
 	theme.default_font_size = 18
 	root.theme = theme
 	layer.add_child(root)
@@ -598,7 +603,9 @@ func _label(parent: Control, at: Vector2, font_size: int, color: Color) -> Label
 func _button(parent: Control, text: String, bg: Color, fg: Color, on_press: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(110, 48)
+	# Big enough for a thumb on a phone screen.
+	button.custom_minimum_size = Vector2(120, 56)
+	button.add_theme_font_size_override("font_size", 20)
 	button.add_theme_color_override("font_color", fg)
 	button.add_theme_color_override("font_hover_color", fg)
 	button.add_theme_color_override("font_pressed_color", fg)

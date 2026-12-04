@@ -29,6 +29,12 @@ var player: CharacterBody2D
 var near_table := ""
 var on_stairs := false
 
+# Tap / click to move (phones have no keyboard).
+var _has_target := false
+var _target := Vector2.ZERO
+var _sit_after_walk := ""
+var _stuck_time := 0.0
+
 var _floor_label: Label
 var _status_label: Label
 var _prompt_label: Label
@@ -45,14 +51,57 @@ func _ready() -> void:
 		_show_message(Game.last_message)
 		Game.last_message = ""
 	else:
-		_show_message("마왕성 1층 · 지하 감옥. 테이블에 다가가 E를 눌러 앉으세요.")
+		_show_message("마왕성 1층 · 지하 감옥. 테이블을 탭하거나, 다가가서 E를 눌러 앉으세요.")
 	queue_redraw()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var tapped: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	if not tapped:
+		return
+	# Event position converted to this node's space (works with screen stretching and touch).
+	var at: Vector2 = (make_input_local(event) as InputEventMouseButton).position
+	_sit_after_walk = ""
+	for id in tables:
+		var center: Vector2 = tables[id]
+		var hit := Rect2(center - TABLE_SIZE * 0.5, TABLE_SIZE).grow(40)
+		if hit.has_point(at):
+			# Walk to the near side of the table, then sit down.
+			_target = center + Vector2(0, TABLE_SIZE.y * 0.5 + 40)
+			_sit_after_walk = id
+			_has_target = true
+			_stuck_time = 0.0
+			return
+	_target = Vector2(clampf(at.x, ROOM.position.x + 20, ROOM.end.x - 20), clampf(at.y, ROOM.position.y + 20, ROOM.end.y - 20))
+	_has_target = true
+	_stuck_time = 0.0
 
 
 func _physics_process(delta: float) -> void:
 	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if direction != Vector2.ZERO:
+		_has_target = false
+		_sit_after_walk = ""
+	elif _has_target:
+		var to_target := _target - player.position
+		if to_target.length() < 8.0:
+			_has_target = false
+		else:
+			direction = to_target.normalized()
 	player.velocity = direction * PLAYER_SPEED
+	var before := player.position
 	player.move_and_slide()
+	if _has_target and player.position.distance_to(before) < 0.5:
+		_stuck_time += delta
+		if _stuck_time > 0.4:
+			_has_target = false
+	if not _has_target and _sit_after_walk != "":
+		var id := _sit_after_walk
+		_sit_after_walk = ""
+		if player.position.distance_to(tables[id]) < SIT_DISTANCE:
+			near_table = id
+			_interact()
+			return
 
 	near_table = ""
 	for id in tables:
@@ -189,7 +238,7 @@ func _update_prompt() -> void:
 	elif on_stairs:
 		_prompt_label.text = "E: 2층으로 올라가기" if Game.all_defeated() else "계단이 잠겨 있다. 이 층의 두 테이블을 모두 이겨야 한다."
 	else:
-		_prompt_label.text = "WASD 또는 방향키로 이동"
+		_prompt_label.text = "화면을 탭하거나 WASD·방향키로 이동 · 테이블을 탭하면 앉기"
 
 
 func _interact() -> void:

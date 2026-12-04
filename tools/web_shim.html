@@ -1,0 +1,46 @@
+<style>
+#rotate-hint{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#14110f;color:#ede6d8;font:600 18px/1.5 sans-serif;text-align:center;padding:24px;z-index:10}
+#rotate-hint b{color:#d4a24c;font-size:22px}
+@media (orientation:portrait) and (max-width:820px){#rotate-hint{display:flex}}
+</style>
+<div id="rotate-hint"><b>마왕성 올인</b><span>폰을 가로로 돌려 주세요.</span></div>
+<script>
+// The host only serves certain file types and at most 32 MB per file, so the build ships
+// index.wasm and index.pck gzipped and base64-encoded as .txt files (see tools/build_web.sh).
+// Requests for the original names are answered from those files, decoded in the browser.
+(function () {
+	const realFetch = window.fetch.bind(window);
+	const packed = {
+		'index.wasm': { file: 'index.wasm.gz.b64.txt', type: 'application/wasm' },
+		'index.pck': { file: 'index.pck.gz.b64.txt', type: 'application/octet-stream' },
+	};
+	async function unpack(url, entry, init) {
+		const res = await realFetch(url.replace(/[^\/?]+(\?.*)?$/, entry.file), init);
+		if (!res.ok) {
+			return res;
+		}
+		const text = (await res.text()).trim();
+		const binary = atob(text);
+		let bytes = new Uint8Array(binary.length);
+		for (let i = 0; i < binary.length; i++) {
+			bytes[i] = binary.charCodeAt(i);
+		}
+		if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+			const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+			bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+		}
+		return new Response(bytes, {
+			status: 200,
+			headers: { 'Content-Type': entry.type, 'Content-Length': String(bytes.length) },
+		});
+	}
+	window.fetch = function (input, init) {
+		const url = typeof input === 'string' ? input : (input && input.url) || '';
+		const name = url.split('?')[0].split('/').pop();
+		if (Object.prototype.hasOwnProperty.call(packed, name)) {
+			return unpack(url, packed[name], init);
+		}
+		return realFetch(input, init);
+	};
+})();
+</script>
