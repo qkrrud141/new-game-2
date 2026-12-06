@@ -648,6 +648,36 @@ def outline_mini(img):
     return img
 
 
+def altar(frame=0):
+    """The infamy altar on floor 1: a stone plinth with a purple flame and a skull."""
+    from PIL import ImageDraw
+    img = Image.new("RGBA", (18, 26), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    stone, stone_dark, stone_light = hexc("5a5262"), hexc("3e3846"), hexc("7a7084")
+    d.rectangle([3, 12, 14, 24], fill=stone)
+    d.rectangle([11, 12, 14, 24], fill=stone_dark)
+    d.line([3, 12, 3, 24], fill=stone_light)
+    d.rectangle([1, 22, 16, 25], fill=stone_dark)
+    d.rectangle([1, 10, 16, 12], fill=stone_light)
+    d.rectangle([1, 12, 16, 12], fill=stone_dark)
+    # carved rune
+    d.point((8, 16), fill=hexc("b07ae0"))
+    d.line([7, 17, 9, 17], fill=hexc("b07ae0"))
+    d.point((8, 18), fill=hexc("b07ae0"))
+    # skull on the front ledge
+    bone = hexc("e6dcc2")
+    d.ellipse([5, 19, 11, 24], fill=bone)
+    d.point((7, 21), fill=OUTLINE)
+    d.point((9, 21), fill=OUTLINE)
+    # purple flame in the bowl
+    outer, mid, core = hexc("7a3ad0"), hexc("b07ae0"), hexc("f0dcff")
+    sway = 1 if frame else 0
+    d.polygon([(4, 10), (8 + sway, 0 + frame), (13, 10)], fill=outer)
+    d.polygon([(6, 10), (8 + sway, 3 + frame), (11, 10)], fill=mid)
+    d.rectangle([8, 7, 9, 9], fill=core)
+    return outline_mini(img)
+
+
 def main():
     background("floor1_bg")
     background("floor2_bg")
@@ -681,6 +711,8 @@ def main():
     save(ascii_sprite(BONES, PROP_PAL), "bones")
     save(ascii_sprite(SKULL, PROP_PAL), "skull")
     save(chip_icon(), "chip_icon")
+    save(altar(0), "altar_0")
+    save(altar(1), "altar_1")
     print("wrote", sorted(p.name for p in OUT.glob("*.png")))
 
 

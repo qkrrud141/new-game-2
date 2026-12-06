@@ -15,8 +15,12 @@ extends Node3D
 enum Phase { TUTORIAL, DEALING, BET, SHOWDOWN, RESULT }
 
 const GAME_ID := "holdem"
-const SMALL_BLIND := 1
-const BIG_BLIND := 2
+const BAT_WHISPERS := {
+	OpponentAI.Plan.STRONG: "쉿… 저 녀석 패가 진짜 강해. 조심해.",
+	OpponentAI.Plan.MEDIUM: "쉿… 그럭저럭인 패야. 크게 걸 정도는 아니래.",
+	OpponentAI.Plan.BLUFF: "쉿… 허세야! 패는 별로인데 센 척하는 중이야.",
+	OpponentAI.Plan.WEAK: "쉿… 패가 약해. 밀어붙이면 접을걸.",
+}
 const EQUITY_SAMPLES := 250
 const WEAK_HAND_EQUITY := 0.45
 const OPPONENT_THINK_TIME := 0.9
@@ -156,6 +160,16 @@ var _all_in_button: Button
 var _raise_less: Button
 var _raise_more: Button
 var _raise_steps := 0
+## Blinds for this floor (Game.blinds()).
+var small_blind := 1
+var big_blind := 2
+## Companion skill buttons, by companion id, and what was used this hand.
+var _companion_buttons := {}
+var _companion_bubble: PanelContainer
+var _companion_bubble_label: Label
+var _companion_bubble_tween: Tween
+var _peeked := -1
+var _whispered := false
 var _result_panel: PanelContainer
 var _result_title: Label
 var _result_label: Label
@@ -181,6 +195,9 @@ func _ready() -> void:
 	ai = OpponentAI.new(opp["personality"], opp["name"])
 	player_stack = Game.soul_chips
 	opp_stack = opp["chips"]
+	var floor_blinds := Game.blinds()
+	small_blind = floor_blinds[0]
+	big_blind = floor_blinds[1]
 	_build_world()
 	_build_opponent()
 	_build_dealer()
@@ -210,6 +227,8 @@ func _start_hand() -> void:
 	tells_this_hand.clear()
 	_stack_at_hand_start = player_stack
 	_last_banner = ""
+	_peeked = -1
+	_whispered = false
 	button = 1 - button
 	var deck := Cards.new_deck(rng)
 	player_hole = [deck[0], deck[1]]
@@ -218,7 +237,7 @@ func _start_hand() -> void:
 	board = []
 	street = Holdem.Street.PREFLOP
 	betting = BettingRound.new(player_stack, opp_stack, 0)
-	betting.post_blinds(button, SMALL_BLIND, BIG_BLIND)
+	betting.post_blinds(button, small_blind, big_blind)
 	_recompute_equity()
 	opp_plan = ai.make_plan(opp_equity)
 
@@ -229,7 +248,7 @@ func _start_hand() -> void:
 	_hint("")
 	var small_name := _seat_name(button)
 	var big_name := _seat_name(1 - button)
-	_deal_say("버튼은 %s. 블라인드 %s %d, %s %d. 카드 나갑니다." % [small_name, small_name, SMALL_BLIND, big_name, BIG_BLIND])
+	_deal_say("버튼은 %s. 블라인드 %s %d, %s %d. 카드 나갑니다." % [small_name, small_name, small_blind, big_name, big_blind])
 	_move_button_disc()
 	_toss_chip(0)
 	_toss_chip(1)
@@ -390,6 +409,13 @@ func _resolve() -> void:
 	var stacks := betting.payout(winner)
 	player_stack = stacks[0]
 	opp_stack = stacks[1]
+	if winner == 1:
+		var saved := _skeleton_insurance()
+		if saved > 0:
+			lines.append("해골 동료가 판돈에서 칩 %d개를 몰래 되찾아 왔다!" % saved)
+	elif winner == 0 and showdown:
+		Game.add_infamy(1)
+		lines.append("악명 +1")
 	Game.soul_chips = player_stack
 	Game.count_hand(GAME_ID)
 	phase = Phase.RESULT
@@ -436,11 +462,24 @@ func _end_match(prefix: String = "") -> void:
 		text += "\n\n"
 	if opp_stack <= 0:
 		Game.mark_defeated(opp["id"])
+		var before := player_stack
+		var bounty := Game.claim_bounty(opp["id"])
+		player_stack = Game.soul_chips
 		_say(ai.line_for("lose"))
-		_deal_say("%s의 칩이 바닥났습니다. 이 테이블은 도전자의 승리!" % opp["name"])
+		_deal_say("%s의 칩이 바닥났습니다. 현상금 %d을(를) 드립니다." % [opp["name"], bounty])
 		_show_banner("완승!", COLOR_GOLD)
-		text += "%s의 칩을 모두 땄다!\n%s이(가) 동료가 되었다: %s" % [opp["name"], opp["name"], opp["companion"]]
+		_count_up_chips(before, player_stack)
+		var skill: Dictionary = Game.COMPANION_SKILLS[opp["id"]]
+		text += "%s의 칩을 모두 땄다!  현상금 +%d  ·  악명 +%d\n%s이(가) 동료가 되었다 · %s: %s" % [
+			opp["name"], bounty, 3 * Game.floor_number, opp["name"], skill["skill"], skill["desc"]]
 		_show_result(text, false)
+	elif Game.try_revive():
+		player_stack = Game.soul_chips
+		_show_banner("질긴 영혼!", COLOR_GOLD)
+		_deal_say("…버티시는군요. 계속하시죠.")
+		text += "영혼 칩이 바닥났지만 질긴 영혼이 버텼다! 칩 %d개로 다시 일어선다." % player_stack
+		_update_ui()
+		_show_result(text, true)
 	else:
 		_deal_say("영혼 칩이 바닥났습니다…")
 		text += "영혼 칩을 모두 잃었다…"
@@ -518,7 +557,7 @@ func _guide_bet() -> void:
 			text = ("무난한 카드예요. 체크로 플랍을 공짜로 보거나 작게 레이즈.") if to_call == 0 else ("무난한 카드예요. %d칩 내고 플랍을 보는 것도 괜찮아요." % to_call)
 		elif to_call == 0:
 			text = "약한 카드예요. 체크로 공짜 플랍을 보세요."
-		elif to_call <= SMALL_BLIND:
+		elif to_call <= small_blind:
 			text = "약하지만 1칩이면 플랍을 볼 수 있어요. 싸니까 콜도 괜찮아요."
 		else:
 			text = "약한 카드에 상대가 올렸어요. 폴드하면 블라인드만 잃어요."
@@ -1304,7 +1343,7 @@ func _build_ui() -> void:
 	# Top left: where we are. Top right: rules and notebook.
 	var tag := _panel(_ui, "panel_dark", Vector2(16, 12))
 	var tag_label := _label(tag, 17, COLOR_BRASS)
-	tag_label.text = "마왕성 %d층 · 텍사스 홀덤 · 블라인드 %d/%d" % [Game.floor_number, SMALL_BLIND, BIG_BLIND]
+	tag_label.text = "마왕성 %d층 · 텍사스 홀덤 · 블라인드 %d/%d" % [Game.floor_number, small_blind, big_blind]
 	_rules_button = _button(_ui, "족보·규칙", "dark", _on_rules_pressed, Vector2(130, 48))
 	_rules_button.position = Vector2(1000, 12)
 	var music := _button(_ui, Game.music_button_text(), "dark", func() -> void: pass, Vector2(130, 48))
@@ -1314,6 +1353,7 @@ func _build_ui() -> void:
 		music.text = Game.music_button_text())
 	_notebook_button = _button(_ui, "버릇 수첩", "dark", _toggle_notebook, Vector2(130, 48))
 	_notebook_button.position = Vector2(1138, 12)
+	_build_companion_bar()
 
 	# Opponent: name plate, speech bubble and the habit on show, to the right of the monster.
 	var plate := _panel(_ui, "panel", Vector2(812, 78))
@@ -1479,6 +1519,142 @@ func _build_ui() -> void:
 	_update_tilt_visual()
 
 
+# ---------------------------------------------------------------- companions
+
+## One button per companion down the left side: tap to use its skill (or hear its advice).
+func _build_companion_bar() -> void:
+	var column := _vbox(_ui, 6)
+	column.position = Vector2(16, 70)
+	for id in Game.companions:
+		var button := _button(column, "", "dark", _use_companion.bind(id), Vector2(226, 46))
+		button.icon = load("res://assets/sprites/%s_0.png" % Game.opponents[id]["art"])
+		button.expand_icon = true
+		button.add_theme_constant_override("icon_max_width", 30)
+		button.add_theme_constant_override("h_separation", 8)
+		button.add_theme_font_size_override("font_size", 16)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_companion_buttons[id] = button
+	_companion_bubble = PanelContainer.new()
+	_companion_bubble.add_theme_stylebox_override("panel", _skin["bubble"])
+	_companion_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_companion_bubble.visible = false
+	_ui.add_child(_companion_bubble)
+	_companion_bubble_label = _label(_companion_bubble, 17, Color("231a24"))
+	_companion_bubble_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_companion_bubble_label.custom_minimum_size = Vector2(300, 0)
+
+
+func _companion_short(id: String) -> String:
+	return String(Game.opponents[id]["name"]).split(" ")[0]
+
+
+func _hand_live() -> bool:
+	return (phase == Phase.BET or phase == Phase.DEALING) and not hand_over and player_hole.size() == 2
+
+
+func _can_use_companion(id: String) -> bool:
+	if Game.charges_left(id) <= 0 or not _hand_live():
+		return false
+	match id:
+		"rat":
+			return _peeked < 0 and _opp_card_rects.size() == 2
+		"bat":
+			return not _whispered and phase == Phase.BET
+	return false
+
+
+func _update_companions() -> void:
+	for id in _companion_buttons:
+		var button: Button = _companion_buttons[id]
+		var short := _companion_short(id)
+		var skill: Dictionary = Game.COMPANION_SKILLS[id]
+		match id:
+			"goblin":
+				button.text = "%s · 승률 %d%%" % [short, roundi(player_equity * 100.0)] if _hand_live() else "%s · 계산 대기" % short
+			"skeleton":
+				button.text = "%s · 보험 %d" % [short, Game.charges_left(id)]
+			_:
+				button.text = "%s · %s %d" % [short, skill["skill"], Game.charges_left(id)]
+				button.disabled = not _can_use_companion(id)
+
+
+func _use_companion(id: String) -> void:
+	_play("tick")
+	match id:
+		"goblin":
+			_companion_say(id, _goblin_advice())
+		"skeleton":
+			_companion_say(id, "보험 %d번 남음. 크게 지면 내가 칩 절반을 몰래 되찾아 올게." % Game.charges_left(id))
+		"rat":
+			if not _can_use_companion(id) or not Game.use_companion(id):
+				return
+			_peeked = rng.randi_range(0, 1)
+			var rect := _opp_card_rects[_peeked]
+			rect.texture = _card_textures[opp_hole[_peeked]]
+			_flash(rect)
+			_play("flip")
+			_companion_say(id, "찍찍… 한 장은 %s야." % Cards.label(opp_hole[_peeked]))
+		"bat":
+			if not _can_use_companion(id) or not Game.use_companion(id):
+				return
+			_whispered = true
+			_play("flip")
+			_companion_say(id, BAT_WHISPERS[opp_plan])
+	_update_companions()
+
+
+## The goblin teaches pot odds: compare the chance to win with the share of the pot a call costs.
+func _goblin_advice() -> String:
+	if not _hand_live():
+		return "카드가 나오면 계산해 줄게."
+	var pct := roundi(player_equity * 100.0)
+	if betting == null or betting.finished or betting.to_call(0) == 0:
+		return "이길 확률 %d%%쯤. 공짜로 볼 수 있으면 일단 보는 거야." % pct
+	var to_call := mini(betting.to_call(0), betting.stacks[0])
+	var need := roundi(100.0 * to_call / float(betting.pot() + to_call))
+	return "이길 확률 %d%%. 콜하려면 %d%%는 넘어야 본전이야. %s" % [pct, need, "따라가!" if pct >= need else "접는 게 낫겠어."]
+
+
+## Skeleton companion: once per table, a big loss gets half its chips back from the opponent.
+func _skeleton_insurance() -> int:
+	if not Game.has_companion("skeleton"):
+		return 0
+	var lost := _stack_at_hand_start - player_stack
+	if lost < big_blind * 3 or opp_stack <= 0 or not Game.use_companion("skeleton"):
+		return 0
+	var back := mini(ceili(lost / 2.0), opp_stack)
+	player_stack += back
+	opp_stack -= back
+	_companion_say("skeleton", "딸깍딸깍… %d개는 건졌어." % back)
+	return back
+
+
+func _companion_say(id: String, text: String) -> void:
+	if not _companion_bubble:
+		return
+	var index := Game.companions.find(id)
+	_companion_bubble_label.text = "%s: %s" % [_companion_short(id), text]
+	_companion_bubble.position = Vector2(250, 70 + maxi(index, 0) * 52)
+	_companion_bubble.visible = true
+	_companion_bubble.modulate.a = 1.0
+	if _companion_bubble_tween and _companion_bubble_tween.is_valid():
+		_companion_bubble_tween.kill()
+	_companion_bubble_tween = create_tween()
+	_companion_bubble_tween.tween_interval(5.0)
+	_companion_bubble_tween.tween_property(_companion_bubble, "modulate:a", 0.0, 0.4)
+	_companion_bubble_tween.tween_callback(func() -> void: _companion_bubble.visible = false)
+
+
+## Rolls the chip count up after a bounty, so winning feels like it pays.
+func _count_up_chips(from: int, to: int) -> void:
+	_play("win")
+	var tween := create_tween()
+	tween.tween_interval(0.6)
+	tween.tween_method(func(value: int) -> void:
+		_my_chips_label.text = "내 영혼 칩 %d   ·   %s" % [value, Game.reputation_text()], from, to, 1.2)
+	tween.tween_callback(func() -> void: _bump_label(_my_chips_label))
+
+
 func _mini_hand(parent: Control, title: String) -> HBoxContainer:
 	var column := _vbox(parent, 6)
 	var caption := _label(column, 16, COLOR_MUTED)
@@ -1536,9 +1712,9 @@ func _show_rows() -> void:
 ## Raise size chosen with the − / + stepper: steps of one big blind above the default.
 func _current_raise() -> int:
 	if betting == null:
-		return BIG_BLIND
-	var base := maxi(BIG_BLIND, floori(betting.pot() * 0.6))
-	return clampi(base + _raise_steps * BIG_BLIND, 1, maxi(betting.max_raise(0), 1))
+		return big_blind
+	var base := maxi(big_blind, floori(betting.pot() * 0.6))
+	return clampi(base + _raise_steps * big_blind, 1, maxi(betting.max_raise(0), 1))
 
 
 func _step_raise(direction: int) -> void:
@@ -1566,6 +1742,7 @@ func _update_ui() -> void:
 	if phase != Phase.BET:
 		_raise_steps = 0
 	_update_actions()
+	_update_companions()
 	Game.set_tension(_stakes())
 
 

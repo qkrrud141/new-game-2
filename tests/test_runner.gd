@@ -35,6 +35,8 @@ func _initialize() -> void:
 		"test_tell_notebook",
 		"test_holdem_hand_simulation",
 		"test_floor2_habits_flip_the_lesson",
+		"test_growth_companions_and_stakes",
+		"test_growth_infamy_upgrades",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -453,4 +455,82 @@ func test_floor2_habits_flip_the_lesson() -> bool:
 	check(OpponentAI.tell_text("rattle") != "" and OpponentAI.tell_short("flap") != "flap", "new habits have Korean text")
 	for kind in ["greet", "raise", "call", "check", "fold", "win", "lose", "tilt"]:
 		check(skeleton.line_for(kind) != "" and bat.line_for(kind) != "", "lines for " + kind)
+	return true
+
+
+func test_growth_companions_and_stakes() -> bool:
+	var game: Node = root.get_node("Game")
+	check(not game.persist, "tests never touch the save file")
+	game.upgrades = {}
+	game.game_over()
+	check_eq(game.blinds(), [1, 2], "floor 1 blinds")
+	game.floor_number = 2
+	check_eq(game.blinds(), [2, 4], "floor 2 blinds double")
+	check(game.opponent("skeleton")["chips"] > game.opponent("goblin")["chips"] * 2, "floor 2 monsters are richer")
+	game.floor_number = 1
+	# Beating a monster: it joins, pays a bounty and earns infamy.
+	var chips_before: int = game.soul_chips
+	var infamy_before: int = game.infamy
+	game.mark_defeated("rat")
+	var bounty: int = game.claim_bounty("rat")
+	check_eq(bounty, 8, "rat bounty")
+	check_eq(game.soul_chips, chips_before + 8, "bounty is added to soul chips")
+	check_eq(game.infamy, infamy_before + 3, "beating a floor-1 monster gives 3 infamy")
+	check(game.has_companion("rat"), "rat joined")
+	check_eq(game.companion_names(), ["쥐 허풍쟁이"], "companion names")
+	# Skill charges refill per table; the goblin's skill is always on (no charges).
+	game.mark_defeated("goblin")
+	game.refill_companions()
+	check_eq(game.charges_left("rat"), 1, "rat has one peek per table")
+	check_eq(game.charges_left("goblin"), 0, "goblin is passive")
+	check(game.use_companion("rat"), "peek once")
+	check(not game.use_companion("rat"), "no second peek")
+	game.refill_companions()
+	check_eq(game.charges_left("rat"), 1, "peek refills at the next table")
+	game.game_over()
+	check(game.companions.is_empty(), "companions leave when the run ends")
+	return true
+
+
+func test_growth_infamy_upgrades() -> bool:
+	var game: Node = root.get_node("Game")
+	game.upgrades = {}
+	game.infamy = 0
+	game.game_over()
+	check(not game.buy_upgrade("purse"), "cannot buy without infamy")
+	game.infamy = 100
+	var start: int = game.soul_chips
+	check(game.buy_upgrade("purse"), "buy purse")
+	check_eq(game.upgrade_level("purse"), 1, "purse level 1")
+	check_eq(game.soul_chips, start + 5, "purse pays out at the start of a run")
+	check_eq(game.infamy, 95, "purse cost 5")
+	check_eq(game.upgrade_cost("purse"), 10, "next purse level costs more")
+	game.game_over()
+	check_eq(game.soul_chips, game.START_CHIPS + 5, "next run starts richer")
+	# Rumor: reputation starts at 25% instead of 50%.
+	check(is_equal_approx(game.bluff_reputation(), 0.5), "reputation starts at half")
+	game.buy_upgrade("rumor")
+	check(is_equal_approx(game.bluff_reputation(), 0.25), "rumor lowers it to a quarter")
+	check(game.upgrade_maxed("rumor") and not game.buy_upgrade("rumor"), "rumor has one level")
+	# Hands: one more use of every companion skill.
+	game.buy_upgrade("hands")
+	game.mark_defeated("bat")
+	game.refill_companions()
+	check_eq(game.charges_left("bat"), 2, "hands gives a second whisper")
+	# Soul: one revive per run.
+	check(not game.try_revive(), "no revive without the upgrade")
+	game.buy_upgrade("soul")
+	check(game.try_revive(), "revive once")
+	check_eq(game.soul_chips, game.REVIVE_CHIPS, "revive gives ten chips")
+	check(not game.try_revive(), "only once per run")
+	game.game_over()
+	check(game.try_revive(), "revive comes back next run")
+	# Floor clear pays 5 x floor.
+	var before: int = game.infamy
+	game.floor_number = 1
+	game.add_infamy(5)
+	check_eq(game.infamy, before + 5, "infamy adds up")
+	game.upgrades = {}
+	game.infamy = 0
+	game.game_over()
 	return true

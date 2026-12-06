@@ -13,6 +13,26 @@ const MUSIC := {
 }
 const MUSIC_DB := {"floor": -11.0, "table": -9.0}
 const SILENT_DB := -60.0
+const META_PATH := "user://meta.cfg"
+const REVIVE_CHIPS := 10
+
+## What a beaten monster does once it joins you. charges: uses per table (0 = always on).
+const COMPANION_SKILLS := {
+	"goblin": {"skill": "계산", "desc": "내 승률을 대충 계산해서 알려 준다 (항상)", "charges": 0},
+	"rat": {"skill": "훔쳐보기", "desc": "테이블마다 한 번, 상대 카드 한 장을 훔쳐본다", "charges": 1},
+	"skeleton": {"skill": "보험", "desc": "테이블마다 한 번, 크게 진 판에서 잃은 칩 절반을 되찾아 온다", "charges": 1},
+	"bat": {"skill": "속마음", "desc": "테이블마다 한 번, 이번 판 상대의 속셈을 엿듣는다", "charges": 1},
+}
+
+## Permanent upgrades bought with infamy at the altar on floor 1. One cost per level.
+const UPGRADES := {
+	"purse": {"name": "두둑한 주머니", "desc": "시작 영혼 칩 +5", "costs": [5, 10, 15, 25]},
+	"bounty": {"name": "현상금 사냥꾼", "desc": "몬스터 현상금 +50%", "costs": [8, 16]},
+	"rumor": {"name": "소문 관리", "desc": "허세꾼 평판이 25%로 시작해서 블러프가 잘 통한다", "costs": [10]},
+	"hands": {"name": "손버릇", "desc": "동료 능력을 테이블마다 한 번 더 쓴다", "costs": [20]},
+	"soul": {"name": "질긴 영혼", "desc": "한 판에 한 번, 칩이 바닥나도 칩 10개로 버틴다", "costs": [25]},
+}
+const UPGRADE_ORDER := ["purse", "bounty", "rumor", "hands", "soul"]
 
 ## Every opponent in the castle. art: sprite name prefix in assets/sprites and assets/table.
 var opponents := {
@@ -23,11 +43,13 @@ var opponents := {
 		"art": "goblin",
 		"color": Color(0.42, 0.6, 0.3),
 		"companion": "확률을 대충 계산해 준다",
+		"bounty": 8,
 	},
 	"rat": {
 		"name": "쥐 허풍쟁이",
 		"personality": OpponentAI.Personality.BLUFFER,
 		"chips": 20,
+		"bounty": 8,
 		"art": "rat",
 		"color": Color(0.58, 0.52, 0.5),
 		"companion": "상대 패 한 장을 훔쳐본다",
@@ -35,7 +57,8 @@ var opponents := {
 	"skeleton": {
 		"name": "해골 노름꾼",
 		"personality": OpponentAI.Personality.SKELETON,
-		"chips": 30,
+		"chips": 56,
+		"bounty": 20,
 		"art": "skeleton",
 		"color": Color(0.9, 0.87, 0.78),
 		"companion": "한 번, 진 판의 손해를 절반으로 줄인다",
@@ -43,7 +66,8 @@ var opponents := {
 	"bat": {
 		"name": "박쥐 사기꾼",
 		"personality": OpponentAI.Personality.BAT,
-		"chips": 26,
+		"chips": 48,
+		"bounty": 20,
 		"art": "bat",
 		"color": Color(0.45, 0.32, 0.6),
 		"companion": "어둠 속에서 상대 버릇을 한 번 더 본다",
@@ -52,10 +76,10 @@ var opponents := {
 
 ## Floors built so far. The rest of the 40 are in docs/GDD.md.
 const FLOORS := {
-	1: {"area": "지하 감옥", "subtitle": "규칙을 배우는 곳", "bg": "floor1_bg", "cold": false, "opponents": ["goblin", "rat"],
+	1: {"area": "지하 감옥", "subtitle": "규칙을 배우는 곳", "bg": "floor1_bg", "cold": false, "opponents": ["goblin", "rat"], "blinds": [1, 2],
 		"intro": ""},
-	2: {"area": "지하 감옥 깊은 곳", "subtitle": "버릇을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["skeleton", "bat"],
-		"intro": "2층 몬스터들의 버릇은 1층과 뜻이 다르다. 수첩을 새로 채우자."},
+	2: {"area": "지하 감옥 깊은 곳", "subtitle": "버릇을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["skeleton", "bat"], "blinds": [2, 4],
+		"intro": "2층 몬스터들의 버릇은 1층과 뜻이 다르다. 판돈도 두 배다."},
 }
 const LAST_BUILT_FLOOR := 2
 
@@ -65,7 +89,22 @@ var bluff_attempts := 0
 var bluffs_caught := 0
 var defeated := {}
 var opponent_chips := {}
+## Opponent ids that joined the player, in the order they were beaten.
 var companions: Array[String] = []
+## companion id -> uses left at the current table.
+var companion_charges := {}
+var floor_start_chips := START_CHIPS
+var revive_used := false
+
+# Meta progress, saved to META_PATH and kept between runs.
+var infamy := 0
+var run_infamy := 0
+var upgrades := {}
+var best_floor := 1
+var best_chips := START_CHIPS
+var runs := 1
+## Off in test and tool runs (headless or --script) so they never read or write the player's save.
+var persist: bool = DisplayServer.get_name() != "headless" and not OS.get_cmdline_args().has("--script")
 var current_opponent_id := ""
 var player_floor_position := Vector2.ZERO
 var has_floor_position := false
@@ -86,6 +125,9 @@ var _switching := false
 
 
 func _ready() -> void:
+	load_meta()
+	soul_chips = start_chips()
+	floor_start_chips = soul_chips
 	_setup_input()
 	_setup_music()
 	_fade_layer = CanvasLayer.new()
@@ -105,9 +147,11 @@ func opponent(id: String) -> Dictionary:
 	return data
 
 
-## 0..1, how much of a bluffer the castle thinks the player is. Starts at 0.5.
+## 0..1, how much of a bluffer the castle thinks the player is. Starts at 0.5
+## (0.25 with the "rumor" upgrade, which counts two honest bets in advance).
 func bluff_reputation() -> float:
-	return float(bluffs_caught + 1) / float(bluff_attempts + 2)
+	var head_start := 2 * upgrade_level("rumor")
+	return float(bluffs_caught + 1) / float(bluff_attempts + 2 + head_start)
 
 
 func reputation_text() -> String:
@@ -126,8 +170,137 @@ func count_hand(game_id: String) -> void:
 
 func mark_defeated(id: String) -> void:
 	defeated[id] = true
-	var data := opponent(id)
-	companions.append(data["name"])
+	if not companions.has(id):
+		companions.append(id)
+	add_infamy(3 * floor_number)
+
+
+## Chips paid for beating a monster. Adds them to the soul chips and returns the amount.
+func claim_bounty(id: String) -> int:
+	var amount := roundi(int(opponents[id].get("bounty", 0)) * (1.0 + 0.5 * upgrade_level("bounty")))
+	soul_chips += amount
+	note_chips()
+	return amount
+
+
+func companion_names() -> Array[String]:
+	var names: Array[String] = []
+	for id in companions:
+		names.append(opponents[id]["name"])
+	return names
+
+
+func has_companion(id: String) -> bool:
+	return companions.has(id)
+
+
+func charges_left(id: String) -> int:
+	return int(companion_charges.get(id, 0))
+
+
+## Spends one use of a companion's skill at this table. False when none are left.
+func use_companion(id: String) -> bool:
+	if charges_left(id) <= 0:
+		return false
+	companion_charges[id] = charges_left(id) - 1
+	return true
+
+
+func refill_companions() -> void:
+	companion_charges.clear()
+	for id in companions:
+		var base: int = COMPANION_SKILLS[id]["charges"]
+		if base > 0:
+			companion_charges[id] = base + upgrade_level("hands")
+
+
+func blinds() -> Array:
+	return floor_data().get("blinds", [floor_number, floor_number * 2])
+
+
+func start_chips() -> int:
+	return START_CHIPS + 5 * upgrade_level("purse")
+
+
+## Used once per run: brings the player back from zero chips.
+func try_revive() -> bool:
+	if revive_used or upgrade_level("soul") == 0:
+		return false
+	revive_used = true
+	soul_chips = REVIVE_CHIPS
+	return true
+
+
+func note_chips() -> void:
+	if soul_chips > best_chips:
+		best_chips = soul_chips
+		save_meta()
+
+
+# ---------------------------------------------------------------- infamy (meta progress)
+
+func add_infamy(amount: int) -> void:
+	infamy += amount
+	run_infamy += amount
+	save_meta()
+
+
+func upgrade_level(id: String) -> int:
+	return int(upgrades.get(id, 0))
+
+
+func upgrade_maxed(id: String) -> bool:
+	return upgrade_level(id) >= UPGRADES[id]["costs"].size()
+
+
+func upgrade_cost(id: String) -> int:
+	if upgrade_maxed(id):
+		return 0
+	return UPGRADES[id]["costs"][upgrade_level(id)]
+
+
+func buy_upgrade(id: String) -> bool:
+	if upgrade_maxed(id) or infamy < upgrade_cost(id):
+		return false
+	infamy -= upgrade_cost(id)
+	upgrades[id] = upgrade_level(id) + 1
+	# A bigger purse pays out at once while the run is still at its start.
+	if id == "purse" and floor_number == 1 and defeated.is_empty():
+		soul_chips += 5
+		floor_start_chips += 5
+	save_meta()
+	return true
+
+
+func save_meta() -> void:
+	if not persist:
+		return
+	var config := ConfigFile.new()
+	config.set_value("meta", "infamy", infamy)
+	config.set_value("meta", "upgrades", upgrades)
+	config.set_value("meta", "best_floor", best_floor)
+	config.set_value("meta", "best_chips", best_chips)
+	config.set_value("meta", "runs", runs)
+	config.set_value("meta", "notebook", notebook.entries)
+	config.set_value("meta", "tutorial_done", tutorial_done)
+	config.set_value("meta", "hands_played", hands_played)
+	config.save(META_PATH)
+
+
+func load_meta() -> void:
+	if not persist:
+		return
+	var config := ConfigFile.new()
+	if config.load(META_PATH) != OK:
+		return
+	infamy = config.get_value("meta", "infamy", 0)
+	upgrades = config.get_value("meta", "upgrades", {})
+	best_floor = config.get_value("meta", "best_floor", 1)
+	best_chips = config.get_value("meta", "best_chips", START_CHIPS)
+	runs = config.get_value("meta", "runs", 1)
+	notebook.entries = config.get_value("meta", "notebook", {})
+	tutorial_done = config.get_value("meta", "tutorial_done", {})
+	hands_played = config.get_value("meta", "hands_played", {})
 
 
 func floor_data() -> Dictionary:
@@ -151,9 +324,16 @@ func can_go_up() -> bool:
 
 
 func go_up() -> void:
+	var cleared := floor_number
+	add_infamy(5 * cleared)
+	var summary := "%d층 돌파!  영혼 칩 %d → %d  ·  악명 +%d" % [cleared, floor_start_chips, soul_chips, 5 * cleared]
 	floor_number += 1
+	floor_start_chips = soul_chips
+	if floor_number > best_floor:
+		best_floor = floor_number
+		save_meta()
 	has_floor_position = false
-	last_message = floor_data()["intro"]
+	last_message = summary + "\n" + floor_data()["intro"]
 	_switch_to(FLOOR_SCENE)
 
 
@@ -161,17 +341,26 @@ func enter_table(id: String, from_position: Vector2) -> void:
 	current_opponent_id = id
 	player_floor_position = from_position
 	has_floor_position = true
+	refill_companions()
 	_switch_to(TABLE_SCENE)
 
 
 func leave_table(message: String, opponent_chips_left: int) -> void:
 	opponent_chips[current_opponent_id] = opponent_chips_left
+	note_chips()
+	save_meta()
 	last_message = message
 	_switch_to(FLOOR_SCENE)
 
 
 func game_over() -> void:
-	soul_chips = START_CHIPS
+	var reached := floor_number
+	var earned := run_infamy
+	runs += 1
+	run_infamy = 0
+	revive_used = false
+	soul_chips = start_chips()
+	floor_start_chips = soul_chips
 	floor_number = 1
 	bluff_attempts = 0
 	bluffs_caught = 0
@@ -179,7 +368,8 @@ func game_over() -> void:
 	opponent_chips.clear()
 	companions.clear()
 	has_floor_position = false
-	last_message = "영혼 칩을 모두 잃었다… 마왕성 1층에서 다시 깨어났다."
+	save_meta()
+	last_message = "영혼 칩을 모두 잃었다… %d층에서 쓰러졌다.  이번 판 악명 +%d (모은 악명 %d)\n입구의 악명 제단에서 영원히 강해질 수 있다." % [reached, earned, infamy]
 	_switch_to(FLOOR_SCENE)
 
 

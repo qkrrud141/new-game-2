@@ -17,6 +17,11 @@ const START_POSITION := Vector2(160, 150)
 const TORCH_X := [72, 120, 200, 248]
 const TABLE_SLOTS: Array[Vector2] = [Vector2(96, 92), Vector2(224, 92)]
 const STAIRS_TOP := Vector2(280, 44)
+## The infamy altar stands on floor 1 only, by the entrance.
+const ALTAR := Vector2(34, 132)
+const ALTAR_REACH := 22.0
+## How many trail points separate each follower from the one in front.
+const FOLLOW_GAP := 9
 
 const COLOR_TEXT := Color("ede6d8")
 const COLOR_MUTED := Color("a89f8e")
@@ -31,6 +36,7 @@ var player: CharacterBody2D
 var tables := {}
 var near_table := ""
 var on_stairs := false
+var near_altar := false
 
 var _world: Node2D
 var _player_sprite: Sprite2D
@@ -49,6 +55,14 @@ var _has_target := false
 var _target := Vector2.ZERO
 var _sit_after_walk := ""
 var _climb_after_walk := false
+var _altar_after_walk := false
+var _altar_sprite: Sprite2D
+var _altar_panel: Control
+var _altar_rows: VBoxContainer
+var _altar_title: Label
+var _followers: Array[Node2D] = []
+var _follower_sprites: Array[Sprite2D] = []
+var _trail: Array[Vector2] = []
 var _stuck_time := 0.0
 
 var _floor_label: Label
@@ -88,7 +102,9 @@ func _ready() -> void:
 	_build_torches(cold)
 	_build_tables()
 	_build_props()
+	_build_altar()
 	_build_player()
+	_build_followers()
 	_build_dust()
 	_build_hud()
 	_update_stairs()
@@ -107,6 +123,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	var at: Vector2 = (_world.make_input_local(event) as InputEventMouseButton).position
 	_sit_after_walk = ""
 	_climb_after_walk = false
+	_altar_after_walk = false
+	if _altar_panel and _altar_panel.visible:
+		return
+	if _has_altar() and Rect2(ALTAR - Vector2(12, 26), Vector2(24, 30)).has_point(at):
+		_target = ALTAR + Vector2(14, 6)
+		_altar_after_walk = true
+		_has_target = true
+		_stuck_time = 0.0
+		return
 	if STAIRS.grow(12).has_point(at):
 		_target = STAIRS_TOP
 		_climb_after_walk = true
@@ -132,6 +157,7 @@ func _physics_process(delta: float) -> void:
 		_has_target = false
 		_sit_after_walk = ""
 		_climb_after_walk = false
+		_altar_after_walk = false
 	elif _has_target:
 		var to_target := _target - player.position
 		if to_target.length() < 2.0:
@@ -143,6 +169,7 @@ func _physics_process(delta: float) -> void:
 	var before := player.position
 	player.move_and_slide()
 	_animate_player(direction, delta)
+	_move_followers(delta)
 	if _has_target and player.position.distance_to(before) < 0.1:
 		_stuck_time += delta
 		if _stuck_time > 0.4:
@@ -160,13 +187,18 @@ func _physics_process(delta: float) -> void:
 		if player.position.distance_to(_sit_spot(id)) < SIT_DISTANCE:
 			near_table = id
 	on_stairs = STAIRS.grow(6).has_point(player.position)
+	near_altar = _has_altar() and player.position.distance_to(ALTAR) < ALTAR_REACH
 	_update_prompt()
+	if not _has_target and _altar_after_walk:
+		_altar_after_walk = false
+		if near_altar:
+			_open_altar()
 	if not _has_target and _climb_after_walk:
 		_climb_after_walk = false
 		if on_stairs:
 			_interact()
 
-	if Input.is_action_just_pressed("interact"):
+	if Input.is_action_just_pressed("interact") and not (_altar_panel and _altar_panel.visible):
 		_interact()
 
 	if _message_timer > 0.0:
@@ -183,6 +215,8 @@ func _process(delta: float) -> void:
 		var wobble := sin(_time * 9.0 + i * 1.7) * 0.08 + sin(_time * 23.0 + i) * 0.05
 		_torch_lights[i].energy = 1.15 + wobble
 		_torch_flames[i].texture = _flame_textures[int(_time * 6.0 + i) % 2]
+	if _altar_sprite:
+		_altar_sprite.texture = _tex("altar_%d" % (int(_time * 5.0) % 2))
 	if _stairs_light and _stairs_light.visible:
 		_stairs_light.energy = 0.9 + sin(_time * 3.0) * 0.25
 	if _prompt_panel.visible:
@@ -242,18 +276,18 @@ func _build_tables() -> void:
 		var art: String = Game.opponent(id)["art"]
 		var beaten := Game.defeated.has(id)
 
-		var monster := Node2D.new()
-		monster.position = center + Vector2(0, -16)
-		_world.add_child(monster)
-		var monster_sprite := _sprite(_tex(art + "_0"))
-		if beaten:
-			monster_sprite.modulate = Color(0.55, 0.55, 0.6)
-		monster.add_child(monster_sprite)
-		_monsters[id] = monster_sprite
-		var bob := create_tween().set_loops()
-		bob.tween_property(monster_sprite, "position:y", -1.0, 0.8).set_trans(Tween.TRANS_SINE)
-		bob.tween_property(monster_sprite, "position:y", 0.0, 0.8).set_trans(Tween.TRANS_SINE)
-		_start_blinking(art, monster_sprite)
+		# A beaten monster leaves its seat and follows the player instead.
+		if not beaten:
+			var monster := Node2D.new()
+			monster.position = center + Vector2(0, -16)
+			_world.add_child(monster)
+			var monster_sprite := _sprite(_tex(art + "_0"))
+			monster.add_child(monster_sprite)
+			_monsters[id] = monster_sprite
+			var bob := create_tween().set_loops()
+			bob.tween_property(monster_sprite, "position:y", -1.0, 0.8).set_trans(Tween.TRANS_SINE)
+			bob.tween_property(monster_sprite, "position:y", 0.0, 0.8).set_trans(Tween.TRANS_SINE)
+			_start_blinking(art, monster_sprite)
 
 		var table := Node2D.new()
 		table.position = center + Vector2(0, 18)
@@ -322,6 +356,75 @@ func _build_player() -> void:
 	player.add_child(lantern)
 	player.position = Game.player_floor_position if Game.has_floor_position else START_POSITION
 	_world.add_child(player)
+
+
+func _has_altar() -> bool:
+	return Game.floor_number == 1
+
+
+func _build_altar() -> void:
+	if not _has_altar():
+		return
+	var node := Node2D.new()
+	node.position = ALTAR
+	_world.add_child(node)
+	_altar_sprite = _sprite(_tex("altar_0"))
+	node.add_child(_altar_sprite)
+	var glow := PointLight2D.new()
+	glow.texture = _light_texture()
+	glow.texture_scale = 0.5
+	glow.color = Color(0.7, 0.4, 1.0)
+	glow.energy = 1.1
+	glow.position = Vector2(0, -18)
+	node.add_child(glow)
+	var body := StaticBody2D.new()
+	_world.add_child(body)
+	_add_box(body, Rect2(ALTAR.x - 8, ALTAR.y - 6, 16, 6))
+
+
+## Beaten monsters walk behind the player, each one a few steps further back.
+func _build_followers() -> void:
+	for i in Game.companions.size():
+		var art: String = Game.opponents[Game.companions[i]]["art"]
+		var node := Node2D.new()
+		node.position = player.position + Vector2(0, 4 + i * 6)
+		_world.add_child(node)
+		var shadow := Polygon2D.new()
+		var points := PackedVector2Array()
+		for k in 12:
+			points.append(Vector2.from_angle(TAU * k / 12.0) * Vector2(6, 2))
+		shadow.polygon = points
+		shadow.color = Color(0, 0, 0, 0.3)
+		node.add_child(shadow)
+		var sprite := _sprite(_tex(art + "_0"))
+		sprite.scale = Vector2(0.85, 0.85)
+		sprite.offset *= 1.0
+		node.add_child(sprite)
+		_start_blinking(art, sprite)
+		_followers.append(node)
+		_follower_sprites.append(sprite)
+	for k in (Game.companions.size() + 1) * FOLLOW_GAP:
+		_trail.append(player.position + Vector2(0, k * 0.6))
+
+
+func _move_followers(delta: float) -> void:
+	if _followers.is_empty():
+		return
+	if _trail.is_empty() or player.position.distance_to(_trail[0]) > 1.5:
+		_trail.push_front(player.position)
+		if _trail.size() > (_followers.size() + 1) * FOLLOW_GAP:
+			_trail.pop_back()
+	for i in _followers.size():
+		var node := _followers[i]
+		var target: Vector2 = _trail[mini((i + 1) * FOLLOW_GAP, _trail.size() - 1)]
+		var before := node.position
+		node.position = node.position.lerp(target, minf(1.0, delta * 10.0))
+		var step := node.position - before
+		var sprite := _follower_sprites[i]
+		if absf(step.x) > 0.05:
+			sprite.flip_h = step.x < 0.0
+		# A little hop while walking.
+		sprite.position.y = -absf(sin(_time * 12.0 + i)) * 1.5 if step.length() > 0.05 else 0.0
 
 
 func _build_dust() -> void:
@@ -427,15 +530,18 @@ func _build_hud() -> void:
 	chip.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	status_row.add_child(chip)
 	_status_label = _label(status_row, 17, COLOR_TEXT)
-	var companions := "없음" if Game.companions.is_empty() else ", ".join(Game.companions)
-	_status_label.text = "영혼 칩 %d   ·   %s   ·   동료: %s" % [Game.soul_chips, Game.reputation_text(), companions]
+	var shorts: Array[String] = []
+	for name in Game.companion_names():
+		shorts.append(name.split(" ")[0])
+	var companions := "없음" if shorts.is_empty() else ", ".join(shorts)
+	_status_label.text = "영혼 칩 %d   ·   동료: %s   ·   악명 %d" % [Game.soul_chips, companions, Game.infamy]
 
 	# Name plates under the tables (in the HUD layer so they stay crisp and unlit).
 	for id in tables:
 		var data := Game.opponent(id)
 		var beaten := Game.defeated.has(id)
 		var plate := _label(root, 16, COLOR_MUTED if beaten else COLOR_TEXT)
-		plate.text = data["name"] + ("  · 동료" if beaten else "")
+		plate.text = "빈 테이블 · 이김" if beaten else "%s · 현상금 %d" % [data["name"], int(data.get("bounty", 0))]
 		plate.add_theme_constant_override("outline_size", 6)
 		plate.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 		plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -464,7 +570,7 @@ func _build_hud() -> void:
 
 	_message_label = _label(root, 18, COLOR_TEXT)
 	_message_label.position = Vector2(0, 92)
-	_message_label.size = Vector2(1280, 28)
+	_message_label.size = Vector2(1280, 56)
 	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message_label.add_theme_constant_override("outline_size", 8)
 	_message_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
@@ -481,6 +587,7 @@ func _build_hud() -> void:
 	_hint_label.add_theme_constant_override("outline_size", 6)
 	_hint_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_hint_label.text = "바닥을 탭하면 걸어가고, 테이블을 탭하면 앉아요  ·  키보드: WASD·방향키, E"
+	_build_altar_panel(root)
 
 
 func _show_floor_title() -> void:
@@ -513,9 +620,13 @@ func _update_prompt() -> void:
 		var data := Game.opponent(near_table)
 		anchor = tables[near_table] + Vector2(0, -40)
 		if Game.defeated.has(near_table):
-			text = "%s · 이미 이긴 상대 (동료)" % data["name"]
+			text = "빈 테이블 · %s은(는) 이제 내 뒤를 따라다닌다" % data["name"]
 		else:
-			text = "탭 또는 E: %s와 홀덤 한 판 · 상대 칩 %d" % [data["name"], data["chips"]]
+			var b := Game.blinds()
+			text = "탭 또는 E: %s와 홀덤 · 상대 칩 %d · 블라인드 %d/%d" % [data["name"], data["chips"], b[0], b[1]]
+	elif near_altar:
+		anchor = ALTAR + Vector2(0, -28)
+		text = "탭 또는 E: 악명 제단 · 모은 악명 %d" % Game.infamy
 	elif on_stairs:
 		anchor = Vector2(280, 20)
 		if Game.can_go_up():
@@ -535,9 +646,14 @@ func _update_prompt() -> void:
 
 
 func _interact() -> void:
+	if _altar_panel and _altar_panel.visible:
+		return
+	if near_altar and near_table == "":
+		_open_altar()
+		return
 	if near_table != "":
 		if Game.defeated.has(near_table):
-			_show_message("이미 이긴 상대다. 이제 내 편이다.")
+			_show_message("빈 테이블이다. %s은(는) 이제 내 동료다." % Game.opponent(near_table)["name"])
 			return
 		Game.enter_table(near_table, player.position)
 	elif on_stairs:
@@ -555,6 +671,115 @@ func _play_climb() -> void:
 	var tween := create_tween()
 	tween.tween_property(player, "position", STAIRS_TOP + Vector2(0, -16), 0.5)
 	tween.tween_callback(Game.go_up)
+
+
+# ---------------------------------------------------------------- infamy altar
+
+func _build_altar_panel(root: Control) -> void:
+	_altar_panel = Control.new()
+	_altar_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_altar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_altar_panel.visible = false
+	root.add_child(_altar_panel)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_altar_panel.add_child(dim)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _box(Color(0.09, 0.06, 0.11, 0.97), Color(0.7, 0.45, 1.0), 12, 22))
+	card.position = Vector2(250, 70)
+	card.custom_minimum_size = Vector2(780, 0)
+	_altar_panel.add_child(card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	card.add_child(column)
+	_altar_title = _label(column, 28, Color(0.82, 0.66, 1.0))
+	var about := _label(column, 15, COLOR_MUTED)
+	about.text = "악명은 죽어도 사라지지 않는다. 결판에서 이기면 +1, 몬스터를 이기면 +3×층, 층을 돌파하면 +5×층."
+	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	about.custom_minimum_size = Vector2(736, 0)
+	_altar_rows = VBoxContainer.new()
+	_altar_rows.add_theme_constant_override("separation", 8)
+	column.add_child(_altar_rows)
+	var close := _altar_button("닫기", Color(0.3, 0.3, 0.35))
+	close.size_flags_horizontal = Control.SIZE_SHRINK_END
+	close.pressed.connect(_close_altar)
+	column.add_child(close)
+
+
+func _altar_button(text: String, color: Color) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(150, 48)
+	button.add_theme_font_size_override("font_size", 17)
+	button.add_theme_color_override("font_color", COLOR_TEXT)
+	button.add_theme_color_override("font_disabled_color", Color(COLOR_TEXT, 0.4))
+	button.add_theme_stylebox_override("normal", _box(color, Color(1, 1, 1, 0.25), 8, 8))
+	button.add_theme_stylebox_override("hover", _box(color.lightened(0.15), Color(1, 1, 1, 0.4), 8, 8))
+	button.add_theme_stylebox_override("pressed", _box(color.darkened(0.2), Color(1, 1, 1, 0.4), 8, 8))
+	button.add_theme_stylebox_override("disabled", _box(color.darkened(0.5), Color(1, 1, 1, 0.1), 8, 8))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return button
+
+
+func _open_altar() -> void:
+	if not _altar_panel:
+		return
+	_has_target = false
+	_refresh_altar()
+	_altar_panel.visible = true
+	_altar_panel.modulate.a = 0.0
+	create_tween().tween_property(_altar_panel, "modulate:a", 1.0, 0.2)
+
+
+func _close_altar() -> void:
+	_altar_panel.visible = false
+	_refresh_status()
+
+
+func _refresh_altar() -> void:
+	_altar_title.text = "악명 제단  ·  모은 악명 %d" % Game.infamy
+	for child in _altar_rows.get_children():
+		child.queue_free()
+	for id in Game.UPGRADE_ORDER:
+		var data: Dictionary = Game.UPGRADES[id]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		_altar_rows.add_child(row)
+		var info := VBoxContainer.new()
+		info.add_theme_constant_override("separation", 0)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		var levels: int = data["costs"].size()
+		var pips := "●".repeat(Game.upgrade_level(id)) + "○".repeat(levels - Game.upgrade_level(id))
+		var name_label := _label(info, 20, COLOR_GOLD)
+		name_label.text = "%s  %s" % [data["name"], pips]
+		var desc := _label(info, 15, COLOR_TEXT)
+		desc.text = data["desc"]
+		var buy: Button
+		if Game.upgrade_maxed(id):
+			buy = _altar_button("완료", Color(0.25, 0.22, 0.3))
+			buy.disabled = true
+		else:
+			buy = _altar_button("악명 %d" % Game.upgrade_cost(id), Color(0.42, 0.22, 0.62))
+			buy.disabled = Game.infamy < Game.upgrade_cost(id)
+			buy.pressed.connect(_buy_upgrade.bind(id))
+		row.add_child(buy)
+
+
+func _buy_upgrade(id: String) -> void:
+	if Game.buy_upgrade(id):
+		_show_message("%s! 영원히 강해졌다." % Game.UPGRADES[id]["name"])
+		_refresh_altar()
+		_refresh_status()
+
+
+func _refresh_status() -> void:
+	var shorts: Array[String] = []
+	for name in Game.companion_names():
+		shorts.append(name.split(" ")[0])
+	var companions := "없음" if shorts.is_empty() else ", ".join(shorts)
+	_status_label.text = "영혼 칩 %d   ·   동료: %s   ·   악명 %d" % [Game.soul_chips, companions, Game.infamy]
 
 
 func _show_message(text: String) -> void:
