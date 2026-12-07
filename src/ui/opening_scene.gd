@@ -193,17 +193,20 @@ func _build_ui() -> void:
 	add_child(_marker)
 
 	_skip_button = Button.new()
-	_skip_button.text = "건너뛰기"
+	_skip_button.text = "건너뛰기 ▶"
 	_skip_button.flat = true
 	_skip_button.focus_mode = Control.FOCUS_NONE
-	_skip_button.position = Vector2(1130, 16)
-	_skip_button.size = Vector2(130, 36)
-	_skip_button.add_theme_font_size_override("font_size", 16)
+	_skip_button.position = Vector2(1110, 14)
+	_skip_button.size = Vector2(150, 44)
+	_skip_button.add_theme_font_size_override("font_size", 19)
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_skip_button.add_theme_color_override(state, COLOR_MUTED)
-	_skip_button.add_theme_color_override("font_hover_color", COLOR_TEXT)
-	_skip_button.modulate.a = 0.7
+		_skip_button.add_theme_color_override(state, COLOR_TEXT)
+	_skip_button.add_theme_color_override("font_hover_color", COLOR_GOLD)
+	# Outlined so it stays readable on the bright scenes (fire, the goddess's light).
+	_skip_button.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_skip_button.add_theme_constant_override("outline_size", 6)
+	_skip_button.modulate.a = 0.9
 	_skip_button.pressed.connect(skip)
 	_skip_button.mouse_entered.connect(func() -> void: _skip_button.modulate.a = 1.0)
-	_skip_button.mouse_exited.connect(func() -> void: _skip_button.modulate.a = 0.7)
+	_skip_button.mouse_exited.connect(func() -> void: _skip_button.modulate.a = 0.9)
 	add_child(_skip_button)

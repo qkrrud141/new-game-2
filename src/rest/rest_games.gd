@@ -244,10 +244,17 @@ func _show_rules() -> void:
 	var lines: Array = board.rules().duplicate()
 	lines.append("판돈은 한 판에 %d~%d칩." % [RestFloor.BET_MIN, RestFloor.BET_CAP])
 	_overlay_text.text = "\n".join(lines)
-	var height := UI_FONT.get_multiline_string_size(_overlay_text.text, HORIZONTAL_ALIGNMENT_LEFT, 560, 18).y
-	_overlay_scroll.custom_minimum_size.y = minf(height + 8.0, OVERLAY_TEXT_MAX)
+	_overlay_scroll.custom_minimum_size.y = OVERLAY_TEXT_MAX
 	_overlay_scroll.scroll_vertical = 0
 	_overlay.visible = true
+	_fit_rules.call_deferred()
+
+
+## Shrinks the text box to the laid-out text (up to the cap; past it the text scrolls).
+func _fit_rules() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_overlay_scroll.custom_minimum_size.y = minf(_overlay_text.size.y + 2.0, OVERLAY_TEXT_MAX)
 
 
 func _close_rules() -> void:
