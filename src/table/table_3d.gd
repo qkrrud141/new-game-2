@@ -257,6 +257,10 @@ var _peeked := -1
 var _whispered := false
 ## The mimic's stash, armed for this hand only.
 var _stash_armed := false
+## Armor companion at the hold'em table: a fold this hand gives back what was put in.
+var _guard_armed := false
+## Cerberus companion: already sniffed this hand.
+var _smelled := false
 var _result_panel: PanelContainer
 var _result_title: Label
 var _result_label: Label
@@ -317,6 +321,8 @@ func _start_hand() -> void:
 	_peeked = -1
 	_whispered = false
 	_stash_armed = false
+	_guard_armed = false
+	_smelled = false
 	button = 1 - button
 	var deck := Cards.new_deck(rng)
 	player_hole = [deck[0], deck[1]]
@@ -499,6 +505,16 @@ func _resolve() -> void:
 	if winner != 1 and _stash_armed:
 		_stash_armed = false
 		lines.append("이겨서 미믹의 비상금은 그냥 날아갔다.")
+	if _guard_armed:
+		_guard_armed = false
+		var back := mini(_stack_at_hand_start - player_stack, opp_stack) if betting.folded == 0 else 0
+		if back > 0:
+			player_stack += back
+			opp_stack -= back
+			_companion_say("armor", "철컹. 물러서는 길은 내가 막았다. %d개 돌려받아라." % back)
+			lines.append("갑옷 동료가 엄호해서 건 칩 %d개를 돌려받았다." % back)
+		else:
+			lines.append("갑옷 동료의 엄호는 쓸 일이 없었다.")
 	Game.soul_chips = player_stack
 	Game.count_hand(_game_id())
 	phase = Phase.RESULT
@@ -1793,6 +1809,10 @@ func _can_use_companion(id: String) -> bool:
 			return _peeked < 0 and _opp_card_rects.size() == 2
 		"imp":
 			return not _whispered and phase == Phase.BET
+		"armor":
+			return not _guard_armed and phase == Phase.BET
+		"cerberus":
+			return not _smelled
 	return false
 
 
@@ -1838,6 +1858,22 @@ func _apply_companion(id: String) -> void:
 			_whispered = true
 			_play("flip")
 			_companion_say(id, IMP_WHISPERS[opp_plan])
+		"armor":
+			_guard_armed = true
+			_companion_say(id, "철컹. 이번 판은 물러서도 내가 엄호한다. 폴드하면 건 칩을 돌려받아.")
+		"cerberus":
+			_smelled = true
+			_companion_say(id, "킁킁… " + _cerberus_holdem_smell())
+
+
+## The cerberus pup sniffs the monster's two cards: a pair, and how many are big (10 and up).
+func _cerberus_holdem_smell() -> String:
+	var a := Cards.rank_of(opp_hole[0])
+	var b := Cards.rank_of(opp_hole[1])
+	if a == b:
+		return "같은 냄새가 두 번 나! 페어야."
+	var big := (1 if a >= 10 else 0) + (1 if b >= 10 else 0)
+	return ["페어 냄새는 없어. 큰 카드 냄새도 안 나.", "페어 냄새는 없어. 큰 카드 한 장 냄새.", "페어 냄새는 없어. 둘 다 큰 카드 냄새야."][big]
 
 
 ## The goblin teaches pot odds: compare the chance to win with the share of the pot a call costs.
@@ -1868,12 +1904,19 @@ func _mimic_stash() -> int:
 func _companion_say(id: String, text: String) -> void:
 	if not _companion_bubble:
 		return
-	var index := Game.companions.find(id)
+	# Line the bubble up with the speaker's button; spent buttons are hidden and the
+	# column closes up, so count only the ones still showing above it.
+	var index := 0
+	for other in Game.companions:
+		if other == id:
+			break
+		if _companion_buttons.has(other) and (_companion_buttons[other] as Button).visible:
+			index += 1
 	_companion_bubble_label.text = "%s: %s" % [_companion_short(id), text]
 	_companion_bubble.reset_size()
 	# A wrapping label only knows its height after a layout pass, so size the bubble again then.
 	_companion_bubble.call_deferred("reset_size")
-	_companion_bubble.position = Vector2(250, 70 + maxi(index, 0) * 52)
+	_companion_bubble.position = Vector2(250, 70 + index * 52)
 	_companion_bubble.visible = true
 	_companion_bubble.modulate.a = 1.0
 	if _companion_bubble_tween and _companion_bubble_tween.is_valid():
