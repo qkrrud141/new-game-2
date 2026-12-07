@@ -56,11 +56,16 @@ xvfb-run godot --path . --rendering-driver opengl3 --resolution 1280x720 --scrip
 # 아트/음악 다시 만들기
 python3 tools/make_sprites.py && python3 tools/make_table_art.py && python3 tools/make_title_art.py && python3 tools/make_music.py
 
+# 오프닝 시안 (새 게임 START 때 나오는 컷신)
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_opening.gd -- /workspace/soulstakes_opening_mockups
+
 # 윈도우 exe (export_presets.cfg의 "Windows Desktop", windows 템플릿 필요)
 godot --headless --path . --export-release "Windows Desktop" build/windows/SoulStakes.exe
 
 # 웹(폰) 빌드 — 요청 있을 때만
 GODOT=godot tools/build_web.sh
 ```
+
+오프닝은 새 게임 START에서 한 번만 나오고(`Game.story_seen`, 저장 파일 `meta.cfg`에 기록), 이후에는 건너뛰어요. 타이틀의 "오프닝" 버튼으로 다시 볼 수 있어요.
 
 헤드리스/`--script` 실행에서는 저장 파일(`user://meta.cfg`)을 읽고 쓰지 않는다 (`Game.persist`).
