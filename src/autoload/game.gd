@@ -20,8 +20,8 @@ const REVIVE_CHIPS := 10
 const COMPANION_SKILLS := {
 	"goblin": {"skill": "계산", "desc": "내 승률을 대충 계산해서 알려 준다 (항상)", "charges": 0},
 	"rat": {"skill": "훔쳐보기", "desc": "테이블마다 한 번, 상대 카드 한 장을 훔쳐본다", "charges": 1},
-	"skeleton": {"skill": "보험", "desc": "테이블마다 한 번, 크게 진 판에서 잃은 칩 절반을 되찾아 온다", "charges": 1},
-	"bat": {"skill": "속마음", "desc": "테이블마다 한 번, 이번 판 상대의 속셈을 엿듣는다", "charges": 1},
+	"mimic": {"skill": "비상금", "desc": "테이블마다 한 번, 크게 진 판에서 잃은 칩 절반을 상자에서 꺼내 준다", "charges": 1},
+	"imp": {"skill": "속삭임", "desc": "테이블마다 한 번, 이번 판 상대의 속셈을 귓속말로 알려 준다", "charges": 1},
 }
 
 ## Permanent upgrades bought with infamy at the altar on floor 1. One cost per level.
@@ -54,23 +54,23 @@ var opponents := {
 		"color": Color(0.58, 0.52, 0.5),
 		"companion": "상대 패 한 장을 훔쳐본다",
 	},
-	"skeleton": {
-		"name": "해골 노름꾼",
-		"personality": OpponentAI.Personality.SKELETON,
+	"mimic": {
+		"name": "미믹 수집가",
+		"personality": OpponentAI.Personality.MIMIC,
 		"chips": 56,
 		"bounty": 20,
-		"art": "skeleton",
-		"color": Color(0.9, 0.87, 0.78),
-		"companion": "한 번, 진 판의 손해를 절반으로 줄인다",
+		"art": "mimic",
+		"color": Color(0.85, 0.62, 0.25),
+		"companion": "상자 속 비상금을 꺼내 준다",
 	},
-	"bat": {
-		"name": "박쥐 사기꾼",
-		"personality": OpponentAI.Personality.BAT,
+	"imp": {
+		"name": "임프 타짜",
+		"personality": OpponentAI.Personality.IMP,
 		"chips": 48,
 		"bounty": 20,
-		"art": "bat",
-		"color": Color(0.45, 0.32, 0.6),
-		"companion": "어둠 속에서 상대 버릇을 한 번 더 본다",
+		"art": "imp",
+		"color": Color(0.85, 0.2, 0.18),
+		"companion": "상대 속셈을 귓속말로 알려 준다",
 	},
 }
 
@@ -78,7 +78,7 @@ var opponents := {
 const FLOORS := {
 	1: {"area": "지하 감옥", "subtitle": "규칙을 배우는 곳", "bg": "floor1_bg", "cold": false, "opponents": ["goblin", "rat"], "blinds": [1, 2],
 		"intro": ""},
-	2: {"area": "지하 감옥 깊은 곳", "subtitle": "버릇을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["skeleton", "bat"], "blinds": [2, 4],
+	2: {"area": "보물 창고", "subtitle": "버릇을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["mimic", "imp"], "blinds": [2, 4],
 		"intro": "2층 몬스터들의 버릇은 1층과 뜻이 다르다. 판돈도 두 배다."},
 }
 const LAST_BUILT_FLOOR := 2

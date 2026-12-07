@@ -5,7 +5,7 @@ extends RefCounted
 ## and its tell (a visible habit). Each personality has one signature tell that is
 ## usually, but not always, honest. Reading that tell is the core skill of the game.
 
-enum Personality { CALCULATOR, BLUFFER, SKELETON, BAT }
+enum Personality { CALCULATOR, BLUFFER, MIMIC, IMP }
 enum Plan { STRONG, MEDIUM, BLUFF, WEAK }
 
 const PROFILES := {
@@ -31,22 +31,22 @@ const PROFILES := {
 	},
 	# Floor 2 flips the lesson: a careful player whose habit means strength,
 	# and a reckless one whose habit means a bluff.
-	Personality.SKELETON: {
-		"label": "계산꾼",
+	Personality.MIMIC: {
+		"label": "신중파",
 		"bluff_rate": 0.15,
 		"looseness": 0.02,
-		# Rattles its jaw when it likes its hand.
-		"tell": "rattle",
+		# Rattles its lid when it likes its hand.
+		"tell": "lid",
 		"tell_when_true": 0.8,
 		"tell_when_false": 0.12,
 		"tell_means": Plan.STRONG,
 	},
-	Personality.BAT: {
+	Personality.IMP: {
 		"label": "허세꾼",
 		"bluff_rate": 0.45,
 		"looseness": 0.1,
-		# Flaps its wings when bluffing.
-		"tell": "flap",
+		# Giggles, shoulders bouncing, when bluffing.
+		"tell": "giggle",
 		"tell_when_true": 0.75,
 		"tell_when_false": 0.15,
 		"tell_means": Plan.BLUFF,
@@ -56,16 +56,16 @@ const PROFILES := {
 const TELL_TEXT := {
 	"tap": "손가락으로 탁자를 톡톡 두드린다",
 	"look_away": "슬쩍 눈을 피한다",
-	"rattle": "턱뼈를 딱딱 부딪친다",
-	"flap": "날개를 파닥거린다",
+	"lid": "뚜껑을 덜컥거린다",
+	"giggle": "어깨를 들썩이며 킥킥댄다",
 	"": "딱히 눈에 띄는 버릇이 없다",
 }
 
 const TELL_SHORT := {
 	"tap": "탁자 두드리기",
 	"look_away": "눈 피하기",
-	"rattle": "턱 부딪치기",
-	"flap": "날개 파닥임",
+	"lid": "뚜껑 덜컥",
+	"giggle": "어깨 들썩",
 }
 
 const LINES := {
@@ -89,25 +89,25 @@ const LINES := {
 		"lose": ["뭐, 뭐야 이거!", "치사하게!"],
 		"tilt": ["이번엔 진짜다! 다 걸어!", "열받네! 덤벼!"],
 	},
-	Personality.SKELETON: {
-		"greet": ["딸깍… 앉게, 산 자여.", "내 뼈는 거짓말을 못 하지. 아마도."],
-		"raise": ["판을 키워 보지.", "딸깍딸깍. 올린다."],
-		"call": ["받겠다.", "그 정도는 무덤까지 가져가지."],
-		"check": ["서두를 것 없다. 시간은 많으니.", "넘기지."],
-		"fold": ["이번 생은 접지.", "흠. 내려놓겠다."],
-		"win": ["죽은 자가 이기는군.", "딸깍. 예상대로."],
-		"lose": ["뼈가 시리군…", "이런, 갈비뼈가 아프다."],
-		"tilt": ["무덤에서 일어난 보람이 없잖나!", "다 걸겠다. 딸깍딸깍!"],
+	Personality.MIMIC: {
+		"greet": ["철컥… 반짝이는 건 전부 내 상자에 들어가지.", "어서 와. 네 칩이 들어갈 자리는 비워 뒀어."],
+		"raise": ["덜컥덜컥. 올린다.", "상자가 배고프군. 판을 키우지."],
+		"call": ["받지. 철컥.", "그 정도는 삼켜 주지."],
+		"check": ["뚜껑 닫고 지켜보지.", "서두를 것 없다. 상자는 안 도망가."],
+		"fold": ["이번 건 뱉어 주지.", "흠, 맛이 없군. 내려놓겠다."],
+		"win": ["덜컥! 잘 먹었다.", "역시 상자는 가득 채워야 제맛이지."],
+		"lose": ["내 보물이… 텅 비었어.", "뚜껑이 안 닫히는군…"],
+		"tilt": ["다 삼켜 버리겠다! 덜컥덜컥!", "내 상자를 비운 대가를 치러라!"],
 	},
-	Personality.BAT: {
-		"greet": ["끼끼! 반짝이는 칩이다!", "어둠 속에선 내가 왕이지, 끼끼."],
-		"raise": ["끼끼! 더 걸어!", "날 따라올 수 있겠어?"],
-		"call": ["좋아, 받아 주지!", "끼끼, 그 정도야?"],
-		"check": ["음~ 넘길게.", "끼… 네 차례."],
-		"fold": ["치사하게! 날아가 버릴 테다.", "끼잉… 이번만."],
-		"win": ["끼끼끼! 내 거다!", "반짝반짝, 다 내 거!"],
-		"lose": ["끼이잉!", "내 칩… 내 반짝이…"],
-		"tilt": ["끼아악! 전부 다 걸어!", "열받아서 거꾸로 매달리겠네!"],
+	Personality.IMP: {
+		"greet": ["킥킥! 새 호구… 아니, 손님이다!", "악마랑 내기하면 뭐가 걸리는지 알지? 킥킥."],
+		"raise": ["킥킥, 더 걸어 볼까?", "올린다! 무섭지? 무섭지?"],
+		"call": ["좋아, 받아 주지! 킥킥.", "그 정도로 날 겁주려고?"],
+		"check": ["음~ 넘길게. 킥.", "네 차례야, 손님."],
+		"fold": ["쳇, 이번만 봐준다!", "킥… 오늘은 운이 좋네?"],
+		"win": ["킥킥킥! 계약 성립!", "영혼 칩 잘 먹을게~"],
+		"lose": ["이, 이건 반칙이야!", "킥… 킥… 하나도 안 웃겨."],
+		"tilt": ["열받아! 다 걸어!", "악마를 화나게 했겠다?!"],
 	},
 }
 

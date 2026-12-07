@@ -306,92 +306,6 @@ def rat(expr):
     return outline(img, OUTLINE)
 
 
-def skeleton(expr):
-    """Floor 2: skeleton gambler in a top hat. Tell frame ("tap"): rattling jaw."""
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    bone, bone_dark = hexc("ebe3cc"), hexc("bdb39a")
-    if expr == "angry":
-        bone, bone_dark = hexc("f0c8b8"), hexc("c99a8a")
-    # jacket and shirt
-    d.ellipse([10, 42, 54, 78], fill=hexc("2e2724"))
-    d.polygon([(26, 42), (38, 42), (32, 58)], fill=hexc("f2efe6"))
-    d.polygon([(28, 44), (36, 44), (32, 48)], fill=RED)
-    # skull
-    d.ellipse([16, 14, 48, 44], fill=bone)
-    d.ellipse([18, 30, 46, 46], fill=bone_dark)
-    jaw_drop = 4 if expr == "tap" else 0
-    d.rounded_rectangle([22, 34 + jaw_drop, 42, 44 + jaw_drop], radius=3, fill=bone)
-    for x in range(24, 41, 3):
-        d.line([x, 34 + jaw_drop, x, 37 + jaw_drop], fill=OUTLINE)
-    if jaw_drop:
-        d.rectangle([24, 34, 40, 37], fill=OUTLINE)
-        for x0 in (12, 50):  # rattle lines
-            d.line([x0, 36, x0 + 2, 40], fill=bone)
-    d.polygon([(30, 30), (34, 30), (32, 33)], fill=OUTLINE)
-    # eye sockets with green glow
-    for i, ex in enumerate((25, 39)):
-        d.ellipse([ex - 5, 21, ex + 5, 30], fill=OUTLINE)
-        if expr == "blink":
-            continue
-        gx = ex + (2 if expr == "look" else 0)
-        gy = 25 + (1 if expr == "worried" else 0)
-        d.rectangle([gx - 1, gy - 1, gx + 1, gy + 1], fill=hexc("6fd39a"))
-        if expr == "smug":
-            d.rectangle([ex - 5, 21, ex + 5, 24], fill=bone)
-        if expr == "angry":
-            d.line([ex - 5, 20 if i == 0 else 23, ex + 5, 23 if i == 0 else 20], fill=bone_dark, width=2)
-    if expr == "smug":  # cigar
-        d.line([40, 40, 50, 38], fill=hexc("8c5a32"), width=2)
-        d.point((51, 37), fill=hexc("f7b13c"))
-    if expr == "worried":
-        d.ellipse([47, 18, 50, 23], fill=hexc("8fd0ff"))
-    # top hat
-    d.rectangle([20, 2, 44, 16], fill=hexc("1b1714"))
-    d.rectangle([20, 11, 44, 14], fill=RED)
-    d.rectangle([12, 15, 52, 18], fill=hexc("1b1714"))
-    hands(d, bone, "idle")
-    if expr == "tap":
-        d.ellipse([44, 49, 56, 57], fill=bone)
-    return outline(img, OUTLINE)
-
-
-def bat(expr):
-    """Floor 2: bat swindler. Tell frame ("tap"): wings flapping up."""
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    fur, fur_dark, wing, wing_dark = hexc("6a4a8a"), hexc("4f3668"), hexc("3d2a52"), hexc("2a1c3a")
-    if expr == "angry":
-        fur, fur_dark = hexc("8a4a6a"), hexc("6a3650")
-    lift = -10 if expr == "tap" else 0
-    for side in (-1, 1):  # wings behind the body
-        cx = 32 + side * 18
-        pts = [(32 + side * 8, 40), (cx + side * 14, 14 + lift), (cx + side * 12, 34 + lift),
-               (cx + side * 6, 30 + lift), (cx + side * 2, 44 + lift // 2), (32 + side * 10, 50)]
-        d.polygon(pts, fill=wing)
-        d.line([32 + side * 8, 40, cx + side * 14, 14 + lift], fill=wing_dark, width=1)
-    d.ellipse([14, 40, 50, 76], fill=fur_dark)
-    # ears
-    d.polygon([(19, 22), (14, 2), (28, 16)], fill=fur)
-    d.polygon([(45, 22), (50, 2), (36, 16)], fill=fur)
-    d.polygon([(20, 18), (17, 7), (25, 15)], fill=hexc("d98a9a"))
-    d.polygon([(44, 18), (47, 7), (39, 15)], fill=hexc("d98a9a"))
-    d.ellipse([17, 13, 47, 43], fill=fur)
-    d.ellipse([22, 28, 42, 42], fill=hexc("8a6aa8"))
-    eyes(d, 32, 25, expr, hexc("f2d45c"), OUTLINE, fur_dark)
-    d.polygon([(30, 31), (34, 31), (32, 33)], fill=hexc("2a2028"))
-    mouth(d, 32, 37, expr, hexc("2a2028"), hexc("f2efe6"))
-    d.polygon([(27, 37), (29, 37), (28, 40)], fill=hexc("f2efe6"))  # fangs
-    d.polygon([(35, 37), (37, 37), (36, 40)], fill=hexc("f2efe6"))
-    if expr == "tap":
-        for x0 in (4, 56):
-            d.line([x0, 8, x0 + 2, 14], fill=hexc("b8a0d0"))
-    hands(d, fur, "idle")
-    if expr == "worried":
-        d.ellipse([46, 16, 49, 21], fill=hexc("8fd0ff"))
-    return outline(img, OUTLINE)
-
-
 def dealer(pose):
     img = Image.new("RGBA", (44, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -431,8 +345,6 @@ def portraits():
     for expr in EXPRESSIONS:
         save(goblin(expr), f"goblin_{expr}")
         save(rat(expr), f"rat_{expr}")
-        save(skeleton(expr), f"skeleton_{expr}")
-        save(bat(expr), f"bat_{expr}")
     save(dealer("idle"), "dealer_idle")
     save(dealer("deal"), "dealer_deal")
 

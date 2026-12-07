@@ -15,12 +15,14 @@ extends Node3D
 enum Phase { TUTORIAL, DEALING, BET, SHOWDOWN, RESULT }
 
 const GAME_ID := "holdem"
-const BAT_WHISPERS := {
-	OpponentAI.Plan.STRONG: "쉿… 저 녀석 패가 진짜 강해. 조심해.",
-	OpponentAI.Plan.MEDIUM: "쉿… 그럭저럭인 패야. 크게 걸 정도는 아니래.",
-	OpponentAI.Plan.BLUFF: "쉿… 허세야! 패는 별로인데 센 척하는 중이야.",
-	OpponentAI.Plan.WEAK: "쉿… 패가 약해. 밀어붙이면 접을걸.",
+const IMP_WHISPERS := {
+	OpponentAI.Plan.STRONG: "킥킥… 저 녀석 패가 진짜 강해. 조심해.",
+	OpponentAI.Plan.MEDIUM: "킥킥… 그럭저럭인 패야. 크게 걸 정도는 아니래.",
+	OpponentAI.Plan.BLUFF: "킥킥… 허세야! 패는 별로인데 센 척하는 중이야.",
+	OpponentAI.Plan.WEAK: "킥킥… 패가 약해. 밀어붙이면 접을걸.",
 }
+## Which pose acts out each habit with a 3D model.
+const TELL_POSES := {"tap": "tap", "lid": "lid", "giggle": "giggle"}
 const EQUITY_SAMPLES := 250
 const WEAK_HAND_EQUITY := 0.45
 const OPPONENT_THINK_TIME := 0.9
@@ -38,9 +40,16 @@ const CHIP_OPP := [Color("3a5ea8"), Color("2e2836")]
 const CHIP_POT := [Color("c23b3b"), Color("3a5ea8"), Color("e9dcc0"), Color("d6a447")]
 const STACK_SPOTS := [Vector2(0, 0), Vector2(0.074, 0), Vector2(-0.074, 0), Vector2(0.037, -0.062), Vector2(-0.037, -0.062), Vector2(0.037, 0.062), Vector2(-0.037, 0.062), Vector2(0.111, -0.062), Vector2(-0.111, -0.062), Vector2(0.111, 0.062), Vector2(-0.111, 0.062), Vector2(0.148, 0), Vector2(-0.148, 0), Vector2(0, -0.124), Vector2(0, 0.124)]
 const MODEL_HEIGHT := 1.45
+## Per-model fixes: lift raises a short-necked model above the rail, tint tames a colour
+## that burns out under the warm lamp.
+const MODEL_TUNING := {
+	"imp": {"lift": 0.2, "tint": Color(0.78, 0.86, 0.86)},
+}
 const MODELS := {
 	"goblin": "res://assets/models/goblin.glb",
 	"rat": "res://assets/models/rat.glb",
+	"mimic": "res://assets/models/mimic.glb",
+	"imp": "res://assets/models/imp.glb",
 	"dealer": "res://assets/models/dealer.glb",
 }
 ## Body language for 3D models, which have no faces to swap:
@@ -70,6 +79,27 @@ const BONE_POSES := {
 		"arm_r": Vector3(0, 25, -38), "forearm_r": Vector3(0, 0, -42)},
 	"worried": {"head": Vector3(8, 0, -14), "spine": Vector3(-6, 0, 0),
 		"arm_l": Vector3(0, -62, -18), "arm_r": Vector3(0, 62, 18)},
+	"lid": {"head": Vector3(-20, 0, 0), "spine": Vector3(-3, 0, 0)},
+	"giggle": {"spine": Vector3(12, 0, 4), "head": Vector3(-10, 0, 8),
+		"arm_l": Vector3(0, -55, -24), "arm_r": Vector3(0, 55, 24)},
+}
+## Rest arms per model when the shared REST_POSE does not suit its proportions.
+## The imp's hands are flat fans: turned forward they show edge-on as thin lines,
+## so its arms hang down at its sides with the palms still facing the player.
+const ART_REST := {
+	"imp": {"arm_l": Vector3(0, -14, -58), "forearm_l": Vector3(0, -8, -18),
+		"arm_r": Vector3(0, 14, 58), "forearm_r": Vector3(0, 8, 18)},
+}
+## Per-model overrides. The mimic's "head" is its lid, so it turns and sulks with its whole box.
+const ART_POSES := {
+	"mimic": {
+		"look": {"spine": Vector3(0, 32, 0)},
+		"smug": {"head": Vector3(-10, 0, 0), "spine": Vector3(-6, 0, 0), "arm_l": Vector3(0, -40, 40)},
+		"angry": {"head": Vector3(-10, 0, 0), "spine": Vector3(5, 0, 0),
+			"arm_l": Vector3(0, -20, 40), "arm_r": Vector3(0, 20, -40)},
+		"worried": {"spine": Vector3(-8, 0, -6), "arm_l": Vector3(0, -62, -18), "arm_r": Vector3(0, 62, 18)},
+		"tap": {"head": Vector3(-20, 0, 0)},
+	},
 }
 const DEALER_REACH := {"arm_l": Vector3(0, -70, 6), "forearm_l": Vector3(0, -25, 0), "head": Vector3(10, 14, 0)}
 const LAMP_WARM := Color(1.0, 0.8, 0.55)
@@ -143,6 +173,7 @@ var _dealer_root: Sprite3D
 var _opp_body: Node3D
 var _opp_model: Node3D
 var _opp_height := 1.9
+var _opp_tint := Color.WHITE
 var _opp_materials: Array[StandardMaterial3D] = []
 var _pose_target := Vector3.ZERO
 var _pose_now := Vector3.ZERO
@@ -461,9 +492,9 @@ func _resolve() -> void:
 	player_stack = stacks[0]
 	opp_stack = stacks[1]
 	if winner == 1:
-		var saved := _skeleton_insurance()
+		var saved := _mimic_stash()
 		if saved > 0:
-			lines.append("해골 동료가 판돈에서 칩 %d개를 몰래 되찾아 왔다!" % saved)
+			lines.append("미믹 동료가 상자 속 비상금 칩 %d개를 꺼내 줬다!" % saved)
 	elif winner == 0 and showdown:
 		Game.add_infamy(1)
 		lines.append("악명 +1")
@@ -956,11 +987,13 @@ func _build_opponent() -> void:
 		fill.omni_range = 3.6
 		_view.add_child(fill)
 		_opp_body = Node3D.new()
-		_opp_body.position = Vector3(0, 0.3, -1.5)
+		var tuning: Dictionary = MODEL_TUNING.get(prefix, {})
+		_opp_body.position = Vector3(0, 0.3 + float(tuning.get("lift", 0.0)), -1.5)
+		_opp_tint = tuning.get("tint", Color.WHITE)
 		_view.add_child(_opp_body)
 		_opp_model = _load_model(prefix, MODEL_HEIGHT)
 		_opp_body.add_child(_opp_model)
-		_opp_height = MODEL_HEIGHT + 0.3
+		_opp_height = MODEL_HEIGHT + _opp_body.position.y
 		var skeletons := _opp_model.find_children("*", "Skeleton3D", true, false)
 		if not skeletons.is_empty():
 			_opp_skeleton = skeletons[0]
@@ -973,6 +1006,7 @@ func _build_opponent() -> void:
 					var own := (material as StandardMaterial3D).duplicate() as StandardMaterial3D
 					own.roughness = 0.95
 					own.metallic_specular = 0.15
+					own.albedo_color = _opp_tint
 					(mesh as MeshInstance3D).set_surface_override_material(surface, own)
 					_opp_materials.append(own)
 
@@ -1002,12 +1036,14 @@ func _set_pose(expr: String) -> void:
 	# Rigged: the body barely leans; arms, head and spine do the acting.
 	_pose_target = POSES[expr][0] * 0.1
 	_bone_target = {"spine": Vector3.ZERO, "head": Vector3.ZERO}
-	for bone in REST_POSE:
-		_bone_target[bone] = REST_POSE[bone]
-	var extra: Dictionary = BONE_POSES.get(expr, {})
+	var rest: Dictionary = ART_REST.get(opp["art"], REST_POSE)
+	for bone in rest:
+		_bone_target[bone] = rest[bone]
+	var by_art: Dictionary = ART_POSES.get(opp["art"], {})
+	var extra: Dictionary = by_art.get(expr, BONE_POSES.get(expr, {}))
 	for bone in extra:
 		_bone_target[bone] = extra[bone]
-	_bone_speed = 22.0 if expr == "tap" else 9.0
+	_bone_speed = 22.0 if expr in ["tap", "lid", "giggle"] else 9.0
 
 
 func _pose_bones(skeleton: Skeleton3D, pose: Dictionary) -> void:
@@ -1137,7 +1173,7 @@ func _animate_world(delta: float) -> void:
 
 ## Shows a facial expression for `seconds`, then returns to the base face.
 func _express(expr: String, seconds: float) -> void:
-	_opp_sprite.texture = _portraits[expr]
+	_opp_sprite.texture = _portraits.get(expr, _portraits["tap"])
 	_expression_lock = seconds
 	if expr != "blink":
 		_set_pose(expr)
@@ -1253,15 +1289,16 @@ func _move_button_disc() -> void:
 
 # ---------------------------------------------------------------- monster and dealer acting
 
-## Each monster's portrait set has a "tap" frame for its habit (tapping, rattling, flapping).
+## Each monster's portrait set has a "tap" frame for its habit; 3D models act it out (TELL_POSES).
 func _play_tell(tell: String) -> void:
 	if tell == "look_away":
 		_express("look", 1.6)
 	elif tell != "":
-		var sound := "flip" if tell == "flap" else "knock"
+		var sound := "flip" if tell == "giggle" else "knock"
+		var pose: String = TELL_POSES.get(tell, "tap")
 		var tween := create_tween()
 		for i in 5:
-			tween.tween_callback(func() -> void: _express("tap", 0.12))
+			tween.tween_callback(func() -> void: _express(pose, 0.12))
 			tween.tween_callback(_play.bind(sound))
 			tween.tween_interval(0.2)
 	_flash(_tell_panel)
@@ -1324,7 +1361,7 @@ func _update_tilt_visual() -> void:
 	var amount := float(ai.tilt) / float(OpponentAI.MAX_TILT)
 	_opp_sprite.modulate = Color(1.0, 0.94, 0.88).lerp(Color(1.0, 0.62, 0.55), amount * 0.8)
 	for material in _opp_materials:
-		material.albedo_color = Color.WHITE.lerp(Color(1.0, 0.55, 0.5), amount * 0.8)
+		material.albedo_color = _opp_tint.lerp(Color(1.0, 0.55, 0.5), amount * 0.8)
 	var mood := "평온" if ai.tilt == 0 else ("짜증" if ai.tilt == 1 else "폭발 직전")
 	_mood_label.text = "기분: %s %s" % [mood, "▲".repeat(ai.tilt)]
 	_mood_label.add_theme_color_override("font_color", COLOR_MUTED if ai.tilt == 0 else COLOR_RED)
@@ -1753,7 +1790,7 @@ func _can_use_companion(id: String) -> bool:
 	match id:
 		"rat":
 			return _peeked < 0 and _opp_card_rects.size() == 2
-		"bat":
+		"imp":
 			return not _whispered and phase == Phase.BET
 	return false
 
@@ -1766,8 +1803,8 @@ func _update_companions() -> void:
 		match id:
 			"goblin":
 				button.text = "%s · 승률 %d%%" % [short, roundi(player_equity * 100.0)] if _hand_live() else "%s · 계산 대기" % short
-			"skeleton":
-				button.text = "%s · 보험 %d" % [short, Game.charges_left(id)]
+			"mimic":
+				button.text = "%s · 비상금 %d" % [short, Game.charges_left(id)]
 			_:
 				button.text = "%s · %s %d" % [short, skill["skill"], Game.charges_left(id)]
 				button.disabled = not _can_use_companion(id)
@@ -1778,8 +1815,8 @@ func _use_companion(id: String) -> void:
 	match id:
 		"goblin":
 			_companion_say(id, _goblin_advice())
-		"skeleton":
-			_companion_say(id, "보험 %d번 남음. 크게 지면 내가 칩 절반을 몰래 되찾아 올게." % Game.charges_left(id))
+		"mimic":
+			_companion_say(id, "비상금 %d번 남음. 크게 지면 상자에서 칩 절반을 꺼내 줄게. 철컥." % Game.charges_left(id))
 		"rat":
 			if not _can_use_companion(id) or not Game.use_companion(id):
 				return
@@ -1789,12 +1826,12 @@ func _use_companion(id: String) -> void:
 			_flash(rect)
 			_play("flip")
 			_companion_say(id, "찍찍… 한 장은 %s야." % Cards.label(opp_hole[_peeked]))
-		"bat":
+		"imp":
 			if not _can_use_companion(id) or not Game.use_companion(id):
 				return
 			_whispered = true
 			_play("flip")
-			_companion_say(id, BAT_WHISPERS[opp_plan])
+			_companion_say(id, IMP_WHISPERS[opp_plan])
 	_update_companions()
 
 
@@ -1810,17 +1847,17 @@ func _goblin_advice() -> String:
 	return "이길 확률 %d%%. 콜하려면 %d%%는 넘어야 본전이야. %s" % [pct, need, "따라가!" if pct >= need else "접는 게 낫겠어."]
 
 
-## Skeleton companion: once per table, a big loss gets half its chips back from the opponent.
-func _skeleton_insurance() -> int:
-	if not Game.has_companion("skeleton"):
+## Mimic companion: once per table, a big loss gets half its chips back (out of the chest).
+func _mimic_stash() -> int:
+	if not Game.has_companion("mimic"):
 		return 0
 	var lost := _stack_at_hand_start - player_stack
-	if lost < big_blind * 3 or opp_stack <= 0 or not Game.use_companion("skeleton"):
+	if lost < big_blind * 3 or opp_stack <= 0 or not Game.use_companion("mimic"):
 		return 0
 	var back := mini(ceili(lost / 2.0), opp_stack)
 	player_stack += back
 	opp_stack -= back
-	_companion_say("skeleton", "딸깍딸깍… %d개는 건졌어." % back)
+	_companion_say("mimic", "철컥… 상자에서 %d개 꺼냈어." % back)
 	return back
 
 

@@ -595,41 +595,67 @@ def chip_icon():
     ], {"K": OUTLINE, "R": hexc("e2553a"), "W": hexc("f2efe6")})
 
 
-def mini_skeleton(jaw_open=False):
+def mini_mimic(lid_open=False):
+    """Floor-2 mimic: a treasure chest with one eye, teeth, a tongue and stick legs."""
     from PIL import ImageDraw
     img = Image.new("RGBA", (16, 19), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    bone = hexc("ebe3cc")
-    d.rectangle([4, 0, 11, 4], fill=hexc("1b1714"))      # top hat
-    d.rectangle([4, 3, 11, 3], fill=hexc("c23b3b"))
-    d.rectangle([2, 5, 13, 5], fill=hexc("1b1714"))
-    d.ellipse([3, 5, 12, 13], fill=bone)               # skull
-    d.rectangle([5, 8, 6, 9], fill=OUTLINE)
-    d.rectangle([9, 8, 10, 9], fill=OUTLINE)
-    d.point((5, 8), fill=hexc("6fd39a"))
-    d.point((10, 8), fill=hexc("6fd39a"))
-    d.rectangle([5, 11 + (1 if jaw_open else 0), 10, 12 + (1 if jaw_open else 0)], fill=hexc("d6cbb2"))
-    d.rectangle([3, 14, 12, 18], fill=hexc("2e2724"))  # jacket
-    d.rectangle([7, 14, 8, 17], fill=hexc("f2efe6"))
+    wood, wood_dark, gold = hexc("6b3a1e"), hexc("4a2612"), hexc("e8b830")
+    lift = -2 if lid_open else 0
+    # lid
+    d.rectangle([2, 1 + lift, 13, 5 + lift], fill=wood)
+    d.rectangle([2, 1 + lift, 13, 1 + lift], fill=gold)
+    d.rectangle([2, 5 + lift, 13, 5 + lift], fill=gold)
+    d.rectangle([5, 1 + lift, 5, 5 + lift], fill=gold)
+    d.rectangle([10, 1 + lift, 10, 5 + lift], fill=gold)
+    if lid_open:
+        d.rectangle([3, 4, 12, 5], fill=hexc("2a1408"))
+    # body with eye, teeth and tongue
+    d.rectangle([2, 6, 13, 13], fill=wood)
+    d.rectangle([2, 13, 13, 13], fill=gold)
+    d.rectangle([2, 6, 2, 13], fill=gold)
+    d.rectangle([13, 6, 13, 13], fill=gold)
+    d.rectangle([6, 6, 9, 9], fill=hexc("f2efe6"))
+    d.rectangle([7, 7, 8, 8], fill=OUTLINE)
+    d.rectangle([4, 10, 11, 11], fill=wood_dark)
+    for x in (4, 6, 9, 11):
+        d.point((x, 10), fill=hexc("f2efe6"))
+    d.rectangle([7, 11, 8, 14], fill=hexc("e8708a"))
+    d.point((1, 9), fill=hexc("f2efe6"))
+    d.point((14, 9), fill=hexc("f2efe6"))
+    # stick legs and white shoes
+    d.line([5, 14, 5, 16], fill=wood_dark)
+    d.line([10, 14, 10, 16], fill=wood_dark)
+    d.rectangle([3, 17, 6, 18], fill=hexc("f2efe6"))
+    d.rectangle([9, 17, 12, 18], fill=hexc("f2efe6"))
     return outline_mini(img)
 
 
-def mini_bat(wings_up=False):
+def mini_imp(wings_up=False):
+    """Floor-2 imp: a small red devil with horns, yellow eyes and a toothy grin."""
     from PIL import ImageDraw
-    img = Image.new("RGBA", (18, 18), (0, 0, 0, 0))
+    img = Image.new("RGBA", (18, 19), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    fur, wing = hexc("6a4a8a"), hexc("3d2a52")
-    lift = -3 if wings_up else 0
-    d.polygon([(8, 9), (0, 5 + lift), (1, 12 + lift), (4, 10 + lift), (6, 13)], fill=wing)
-    d.polygon([(9, 9), (17, 5 + lift), (16, 12 + lift), (13, 10 + lift), (11, 13)], fill=wing)
-    d.polygon([(5, 4), (6, 0), (8, 4)], fill=fur)
-    d.polygon([(10, 4), (11, 0), (12, 4)], fill=fur)
-    d.ellipse([4, 3, 13, 12], fill=fur)
-    d.point((6, 7), fill=hexc("f2d45c"))
-    d.point((11, 7), fill=hexc("f2d45c"))
-    d.point((7, 10), fill=hexc("f2efe6"))
-    d.point((10, 10), fill=hexc("f2efe6"))
-    d.ellipse([5, 11, 12, 17], fill=hexc("4f3668"))
+    red, red_dark, belly = hexc("d8262a"), hexc("8e1418"), hexc("f08a80")
+    lift = -2 if wings_up else 0
+    d.polygon([(5, 8), (0, 4 + lift), (1, 10 + lift), (4, 11)], fill=red_dark)
+    d.polygon([(12, 8), (17, 4 + lift), (16, 10 + lift), (13, 11)], fill=red_dark)
+    d.polygon([(5, 4), (4, 0), (7, 3)], fill=red_dark)
+    d.polygon([(12, 4), (13, 0), (10, 3)], fill=red_dark)
+    d.point((8, 0), fill=red)
+    d.point((9, 0), fill=red)
+    d.ellipse([4, 1, 13, 10], fill=red)
+    d.rectangle([5, 6, 12, 6], fill=hexc("3a8a4a"))
+    d.point((6, 5), fill=hexc("f2d23a"))
+    d.point((11, 5), fill=hexc("f2d23a"))
+    d.rectangle([6, 8, 11, 8], fill=hexc("f2efe6"))
+    d.rectangle([6, 11, 11, 15], fill=red)
+    d.rectangle([7, 12, 10, 15], fill=belly)
+    d.line([3, 11, 6, 12], fill=red)
+    d.line([14, 11, 11, 12], fill=red)
+    d.line([7, 16, 7, 18], fill=red)
+    d.line([10, 16, 10, 18], fill=red)
+    d.line([12, 15, 15, 17], fill=red_dark)
     return outline_mini(img)
 
 
@@ -681,10 +707,10 @@ def altar(frame=0):
 def main():
     background("floor1_bg")
     background("floor2_bg")
-    save(mini_skeleton(), "skeleton_0")
-    save(mini_skeleton(True), "skeleton_1")
-    save(mini_bat(), "bat_0")
-    save(mini_bat(True), "bat_1")
+    save(mini_mimic(), "mimic_0")
+    save(mini_mimic(True), "mimic_1")
+    save(mini_imp(), "imp_0")
+    save(mini_imp(True), "imp_1")
     save(ascii_sprite(PLAYER_DOWN, PLAYER_PAL), "player_down_0")
     save(ascii_sprite(PLAYER_DOWN_STEP, PLAYER_PAL), "player_down_1")
     save(ascii_sprite(PLAYER_UP, PLAYER_PAL), "player_up_0")

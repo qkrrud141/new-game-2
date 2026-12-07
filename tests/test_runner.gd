@@ -432,29 +432,29 @@ func test_holdem_hand_simulation() -> bool:
 	return true
 
 
-## Floor 2 teaches that habits differ per monster: the careful skeleton's habit means strength,
-## the reckless bat's habit means a bluff (the opposite of floor 1).
+## Floor 2 teaches that habits differ per monster: the careful mimic's habit means strength,
+## the reckless imp's habit means a bluff (the opposite of floor 1).
 func test_floor2_habits_flip_the_lesson() -> bool:
-	var skeleton := OpponentAI.new(OpponentAI.Personality.SKELETON, "s", 31)
-	var bat := OpponentAI.new(OpponentAI.Personality.BAT, "b", 32)
-	var rattles_strong := 0
-	var rattles_bluff := 0
-	var flaps_bluff := 0
-	var flaps_strong := 0
+	var mimic := OpponentAI.new(OpponentAI.Personality.MIMIC, "m", 31)
+	var imp := OpponentAI.new(OpponentAI.Personality.IMP, "i", 32)
+	var lid_strong := 0
+	var lid_bluff := 0
+	var giggle_bluff := 0
+	var giggle_strong := 0
 	for i in 1000:
-		if skeleton.tell_for(OpponentAI.Plan.STRONG) == "rattle":
-			rattles_strong += 1
-		if skeleton.tell_for(OpponentAI.Plan.BLUFF) == "rattle":
-			rattles_bluff += 1
-		if bat.tell_for(OpponentAI.Plan.BLUFF) == "flap":
-			flaps_bluff += 1
-		if bat.tell_for(OpponentAI.Plan.STRONG) == "flap":
-			flaps_strong += 1
-	check(rattles_strong > 700 and rattles_bluff < 220, "skeleton rattles when strong (%d vs %d)" % [rattles_strong, rattles_bluff])
-	check(flaps_bluff > 650 and flaps_strong < 250, "bat flaps when bluffing (%d vs %d)" % [flaps_bluff, flaps_strong])
-	check(OpponentAI.tell_text("rattle") != "" and OpponentAI.tell_short("flap") != "flap", "new habits have Korean text")
+		if mimic.tell_for(OpponentAI.Plan.STRONG) == "lid":
+			lid_strong += 1
+		if mimic.tell_for(OpponentAI.Plan.BLUFF) == "lid":
+			lid_bluff += 1
+		if imp.tell_for(OpponentAI.Plan.BLUFF) == "giggle":
+			giggle_bluff += 1
+		if imp.tell_for(OpponentAI.Plan.STRONG) == "giggle":
+			giggle_strong += 1
+	check(lid_strong > 700 and lid_bluff < 220, "mimic rattles its lid when strong (%d vs %d)" % [lid_strong, lid_bluff])
+	check(giggle_bluff > 650 and giggle_strong < 250, "imp giggles when bluffing (%d vs %d)" % [giggle_bluff, giggle_strong])
+	check(OpponentAI.tell_text("lid") != "" and OpponentAI.tell_short("giggle") != "giggle", "new habits have Korean text")
 	for kind in ["greet", "raise", "call", "check", "fold", "win", "lose", "tilt"]:
-		check(skeleton.line_for(kind) != "" and bat.line_for(kind) != "", "lines for " + kind)
+		check(mimic.line_for(kind) != "" and imp.line_for(kind) != "", "lines for " + kind)
 	return true
 
 
@@ -466,7 +466,7 @@ func test_growth_companions_and_stakes() -> bool:
 	check_eq(game.blinds(), [1, 2], "floor 1 blinds")
 	game.floor_number = 2
 	check_eq(game.blinds(), [2, 4], "floor 2 blinds double")
-	check(game.opponent("skeleton")["chips"] > game.opponent("goblin")["chips"] * 2, "floor 2 monsters are richer")
+	check(game.opponent("mimic")["chips"] > game.opponent("goblin")["chips"] * 2, "floor 2 monsters are richer")
 	game.floor_number = 1
 	# Beating a monster: it joins, pays a bounty and earns infamy.
 	var chips_before: int = game.soul_chips
@@ -514,9 +514,9 @@ func test_growth_infamy_upgrades() -> bool:
 	check(game.upgrade_maxed("rumor") and not game.buy_upgrade("rumor"), "rumor has one level")
 	# Hands: one more use of every companion skill.
 	game.buy_upgrade("hands")
-	game.mark_defeated("bat")
+	game.mark_defeated("imp")
 	game.refill_companions()
-	check_eq(game.charges_left("bat"), 2, "hands gives a second whisper")
+	check_eq(game.charges_left("imp"), 2, "hands gives a second whisper")
 	# Soul: one revive per run.
 	check(not game.try_revive(), "no revive without the upgrade")
 	game.buy_upgrade("soul")
