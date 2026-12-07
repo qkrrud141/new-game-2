@@ -175,6 +175,95 @@ func _initialize() -> void:
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Floor2D", "leaving blackjack returns to the floor")
 
+	# Climb again: beat floor 3, take the stairs to floor 4 and play liar's dice with every
+	# companion along (each skill once).
+	for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus"]:
+		game.mark_defeated(id)
+		game.companion_charges[id] = 1
+	change_scene_to_file("res://scenes/floor_2d.tscn")
+	await _seconds(1.0)
+	root.push_input(stairs_tap, true)
+	for i in 30:
+		await _seconds(0.5)
+		if game.floor_number == 4 and current_scene != null and current_scene.name == "Floor2D" and current_scene.tables.size() > 0:
+			break
+	await _seconds(1.0)
+	_check(game.floor_number == 4, "tapping the open stairs climbs to floor 4")
+	_check(current_scene != null and current_scene.tables.has("arachne") and current_scene.tables.has("gargoyle"), "floor 4 has the arachne and the gargoyle")
+	for id in ["arachne", "gargoyle"]:
+		game.soul_chips = maxi(game.soul_chips, 40)
+		game.enter_table(id, Vector2(224, 118))
+		await _seconds(1.5)
+		_check(current_scene != null and current_scene.name == "LiarsDice3D" and current_scene.opp["id"] == id, "floor 4 opens the liar's dice table with the %s" % id)
+		var dice: Node = current_scene
+		if dice._overlay.visible:
+			_check(id == "arachne", "the dealer explains liar's dice the first time")
+			dice._overlay_skip.pressed.emit()
+		var chips_now: int = dice.player_stack + dice.opp_stack
+		var rounds := await _play_liars_dice(rng, dice, 5)
+		var match_over: bool = dice.player_stack <= 0 or dice.opp_stack <= 0
+		_check(rounds >= 3 or (rounds >= 1 and match_over), "played several liar's dice rounds with the %s (%d, match over: %s)" % [id, rounds, match_over])
+		_check(dice.player_stack + dice.opp_stack == chips_now, "liar's dice only moves chips between the two")
+		await _check_result_fits(dice)
+		if dice._leave_button.visible:
+			dice._leave_button.pressed.emit()
+		await _seconds(1.5)
+		_check(current_scene != null and current_scene.name == "Floor2D", "leaving liar's dice returns to the floor")
+	var spent := 0
+	for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus"]:
+		if game.charges_left(id) == 0:
+			spent += 1
+	print("SMOKE liar's dice companions used: %d of 6" % spent)
+	_check(spent >= 5, "companion skills work at the dice table (%d of 6 used)" % spent)
+
+	# The armor and the cerberus at the older tables: a covered fold in hold'em, a shielded
+	# guess in odd-even.
+	game.companion_charges["armor"] = 1
+	game.companion_charges["cerberus"] = 1
+	game.floor_number = 1
+	game.soul_chips = maxi(game.soul_chips, 30)
+	game.enter_table("goblin", Vector2(400, 420))
+	await _seconds(1.5)
+	var poker: Node = current_scene
+	await _wait_for_turn_or_result(poker)
+	_check(poker._can_use_companion("cerberus"), "the cerberus can sniff at the hold'em table")
+	poker._use_companion("cerberus")
+	_check(str(poker._companion_bubble_label.text).contains("냄새"), "the cerberus says what it smells")
+	poker._use_companion("armor")
+	_check(poker._guard_armed, "the armor covers this hand")
+	var start_stack: int = poker._stack_at_hand_start
+	poker._fold_button.pressed.emit()
+	for i in 80:
+		await _seconds(0.05)
+		if poker._result_panel.visible:
+			break
+	_check(poker.player_stack == start_stack, "a covered fold gives back what was put in (%d vs %d)" % [poker.player_stack, start_stack])
+	poker._leave_button.pressed.emit()
+	await _seconds(1.5)
+	game.companion_charges["armor"] = 1
+	game.companion_charges["cerberus"] = 1
+	game.floor_number = 2
+	game.enter_table("mimic", Vector2(224, 118))
+	await _seconds(1.5)
+	var bowl: Node = current_scene
+	for i in 60:
+		await _seconds(0.1)
+		if bowl.phase == bowl.Phase.BET and bowl.hider == 1:
+			break
+	_check(bowl._can_use_companion("cerberus") and bowl._can_use_companion("armor"), "armor and cerberus are ready at the odd-even table")
+	bowl._use_companion("cerberus")
+	_check(str(bowl._companion_bubble_label.text).contains("구슬 냄새"), "the cerberus sniffs the bowl")
+	bowl._use_companion("armor")
+	var before_guess: int = bowl.player_stack
+	bowl._odd_button.pressed.emit()
+	for i in 80:
+		await _seconds(0.05)
+		if bowl.hider == 0 or bowl._result_panel.visible:
+			break
+	_check(bowl.player_stack >= before_guess, "the armor's shield means a guess cannot lose chips (%d vs %d)" % [bowl.player_stack, before_guess])
+	(bowl._leave_button if bowl._result_panel.visible else bowl._get_up_button).pressed.emit()
+	await _seconds(1.5)
+
 	await _play_rest_floor(game)
 
 	print("SMOKE done, %d failed checks" % failed)
@@ -269,11 +358,26 @@ func _play_blackjack(rng: RandomNumberGenerator, table: Node, count: int) -> int
 ## Floor 5, the rest floor: walk to a booth, play all four games through the real buttons,
 ## check every chip is accounted for, the bet cap holds, and busting still ends the run.
 func _play_rest_floor(game: Node) -> void:
-	game.floor_number = 5
+	# Floor 4 -> 5 on foot: beat both floor-4 tables, then tap the open stairs.
+	for id in ["arachne", "gargoyle"]:
+		game.mark_defeated(id)
+	game.floor_number = 4
 	game.soul_chips = 60
 	game.has_floor_position = false
 	change_scene_to_file(game.floor_scene())
 	await _seconds(1.0)
+	var climb := InputEventMouseButton.new()
+	climb.button_index = MOUSE_BUTTON_LEFT
+	climb.pressed = true
+	climb.position = Vector2(280, 40) * 4.0
+	climb.global_position = climb.position
+	root.push_input(climb, true)
+	for i in 30:
+		await _seconds(0.5)
+		if game.floor_number == 5 and current_scene != null and current_scene.name == "RestFloor2D":
+			break
+	await _seconds(1.0)
+	_check(game.floor_number == 5, "tapping floor 4's open stairs climbs to floor 5")
 	_check(current_scene != null and current_scene.name == "RestFloor2D", "floor 5 opens the rest floor")
 	_check(current_scene != null and current_scene.tables.size() == 4, "the rest floor has four booths")
 	_check(game.all_defeated() and not game.can_go_up(), "the rest floor's stairs are open (floor 6 is not built yet)")
@@ -401,6 +505,53 @@ func _rest_screen() -> Node:
 			return current_scene
 	_check(false, "the rest game screen opened")
 	return null
+
+
+## Plays liar's dice rounds until `count` are done or the match ends: random legal bids,
+## a doubt now and then, and each companion skill once when it can be used.
+func _play_liars_dice(rng: RandomNumberGenerator, table: Node, count: int) -> int:
+	var resolved := 0
+	var used := {}
+	var game: Node = root.get_node("Game")
+	var start := int(game.hands_played.get("liar", 0))
+	for i in 1600:
+		await create_timer(0.05).timeout
+		var now := int(game.hands_played.get("liar", 0))
+		if now > start + resolved:
+			if table.player_stack > 0 and table.opp_stack > 0:
+				_check(not table._result_panel.visible, "no liar's dice result card after hand %d" % now)
+			resolved = now - start
+			if table._result_panel.visible or resolved >= count:
+				break
+			continue
+		if table._result_panel.visible:
+			break
+		if not table._player_can_act():
+			continue
+		for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus"]:
+			if table._can_use_companion(id):
+				table._use_companion(id)
+				used[id] = true
+				await _seconds(0.1)
+				break
+		if not table._doubt_button.disabled and (rng.randf() < 0.35 or table._bid_button.disabled):
+			used["doubt"] = true
+			table._doubt_button.pressed.emit()
+			continue
+		var faces: Array = []
+		for face in table._face_buttons:
+			if not table._face_buttons[face].disabled:
+				faces.append(face)
+		if not faces.is_empty():
+			table._face_buttons[faces[rng.randi_range(0, faces.size() - 1)]].pressed.emit()
+		if rng.randf() < 0.4 and not table._qty_more.disabled:
+			table._qty_more.pressed.emit()
+		if not table._bid_button.disabled:
+			used["bid"] = true
+			table._bid_button.pressed.emit()
+	print("SMOKE liar's dice moves used: %s" % [used.keys()])
+	_check(used.has("bid"), "bidding worked")
+	return resolved
 
 
 ## The result card (and its buttons) stays on screen however much text it has.

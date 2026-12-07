@@ -199,6 +199,8 @@ func _start_hand() -> void:
 	_peeked = -1
 	_whispered = false
 	_stash_armed = false
+	_guard_armed = false
+	_smelled = false
 	_pot_x = POT_HOME.x
 	_pot_z = POT_HOME.y
 	bet = clampi(bet, _min_now(), _max_now())
@@ -314,6 +316,7 @@ func _settle(player_won: bool) -> void:
 		if _stash_armed:
 			_stash_armed = false
 			line += " · 미믹의 비상금은 날아갔다"
+		_guard_armed = false
 		if amount >= (min_bet + max_bet) / 2.0:
 			var before := ai.tilt
 			ai.add_tilt(1)
@@ -327,9 +330,17 @@ func _settle(player_won: bool) -> void:
 		_express("smug", 1.4)
 		line = "졌다… 칩 -%d" % amount
 		ai.add_tilt(-1)
-		var saved := _mimic_stash()
-		if saved > 0:
-			line += " · 미믹이 %d개를 꺼내 줬다" % saved
+		if _guard_armed:
+			# The armor's shield takes the whole loss.
+			_guard_armed = false
+			player_stack += amount
+			opp_stack -= amount
+			line += " · 갑옷 동료의 방패가 막아 줬다"
+			_companion_say("armor", "철컹. 이번 건 내가 막았다.")
+		else:
+			var saved := _mimic_stash()
+			if saved > 0:
+				line += " · 미믹이 %d개를 꺼내 줬다" % saved
 	_update_tilt_visual()
 	_update_notebook()
 	_update_ui()
@@ -482,6 +493,10 @@ func _can_use_companion(id: String) -> bool:
 			return hider == 1 and _peeked < 0
 		"imp":
 			return hider == 0 and not _whispered
+		"armor":
+			return not _guard_armed
+		"cerberus":
+			return hider == 1 and not _smelled
 	return false
 
 
@@ -495,6 +510,12 @@ func _apply_companion(id: String) -> void:
 		"imp":
 			_whispered = true
 			_companion_say(id, "킥킥… 저 녀석은 네가 %s을 쥘 거라고 보고 있어." % OddEven.parity_name(_monster_read.get("parity", 0)))
+		"armor":
+			_guard_armed = true
+			_companion_say(id, "철컹. 이번 판은 틀려도 내가 막아 주지.")
+		"cerberus":
+			_smelled = true
+			_companion_say(id, "킁킁… 구슬 냄새가 %s." % ("많아. 4개나 5개야" if hidden_count >= 4 else "적어. 1개에서 3개 사이야"))
 		_:
 			super(id)
 

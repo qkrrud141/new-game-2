@@ -271,6 +271,18 @@ THEMES = {
         "RUG": hexc("3a3d48"),
         "RUG_DARK": hexc("2a2c35"),
     },
+    # Floor 4, the forbidden archive: dusky violet stone, a deep teal runner, plum rugs.
+    "floor4_bg": {
+        "STONE": [hexc("332e3d"), hexc("383244"), hexc("2f2a38"), hexc("363041")],
+        "MORTAR": hexc("1e1a26"),
+        "BRICK": [hexc("4a4256"), hexc("443c50"), hexc("50475d"), hexc("3f384a")],
+        "BRICK_MORTAR": hexc("221d2a"),
+        "WALL_TOP": hexc("241f2c"),
+        "CARPET": hexc("1d4a4e"),
+        "CARPET_DARK": hexc("14363a"),
+        "RUG": hexc("4a2a4c"),
+        "RUG_DARK": hexc("361e38"),
+    },
 }
 
 
@@ -332,6 +344,21 @@ def background(name="floor1_bg"):
                         put(img, sx, y, WOOD)
                     put(img, sx, y0, IRON)
                     put(img, sx, y0 + 1, shade(IRON, 0.35))
+    if name == "floor4_bg":
+        # Bookshelves on the side walls: dark wood frames, rows of coloured spines.
+        spines = [hexc("7a2e34"), hexc("2f5a6a"), hexc("6a5a2a"), hexc("4a3a6a"), hexc("2f6a45"), hexc("8a6a3a")]
+        for y0 in (58, 110):
+            for side in (0, 1):
+                rx = 2 if side == 0 else 305
+                rect(img, rx, y0, rx + 13, y0 + 30, WOOD_DARK)
+                for shelf in range(3):
+                    sy = y0 + 2 + shelf * 9
+                    for k, bx in enumerate(range(rx + 1, rx + 12, 2)):
+                        color = spines[(k + shelf * 2 + y0 + side) % len(spines)]
+                        top = sy + (k + shelf) % 2
+                        for y in range(top, sy + 7):
+                            put(img, bx, y, color)
+                    rect(img, rx, sy + 7, rx + 13, sy + 8, WOOD)
     save(img, name)
     (STONE, MORTAR, BRICK, BRICK_MORTAR, WALL_TOP, CARPET, CARPET_DARK, RUG, RUG_DARK) = saved
 

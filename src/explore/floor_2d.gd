@@ -649,7 +649,7 @@ func _stake_text() -> String:
 		"oddeven":
 			var r := Game.bets()
 			return "한 판 %d~%d칩" % [r[0], r[1]]
-		"blackjack":
+		"blackjack", "liar":
 			return "참가비 %d칩" % Game.ante()
 	var b := Game.blinds()
 	return "블라인드 %d/%d" % [b[0], b[1]]

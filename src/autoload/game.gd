@@ -9,6 +9,7 @@ const GAME_SCENES := {
 	"holdem": "res://scenes/table_3d.tscn",
 	"oddeven": "res://scenes/oddeven_3d.tscn",
 	"blackjack": "res://scenes/blackjack_3d.tscn",
+	"liar": "res://scenes/liars_dice_3d.tscn",
 }
 const GAME_NAMES := {"holdem": "텍사스 홀덤", "oddeven": "홀짝", "blackjack": "블랙잭", "liar": "라이어 다이스"}
 ## The game each floor plays, floors 1-9 (5 is the rest floor). Floor 10 is a poker boss.
@@ -33,17 +34,38 @@ const COMPANION_SKILLS := {
 	"rat": {"skill": "훔쳐보기", "desc": "상대의 숨긴 것을 하나 훔쳐본다", "charges": 1},
 	"mimic": {"skill": "비상금", "desc": "이번 판에 걸어 두면, 지는 경우 잃은 칩 절반을 돌려준다", "charges": 1},
 	"imp": {"skill": "속삭임", "desc": "상대의 속셈을 귓속말로 알려 준다", "charges": 1},
-	"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 21을 넘겨도 한 번은 무승부로 막아 준다", "charges": 1},
-	"cerberus": {"skill": "냄새", "desc": "상대가 엎은 카드가 큰지 작은지 냄새로 맡는다", "charges": 1},
+	"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 지는 경우 한 번 막아 준다", "charges": 1},
+	"cerberus": {"skill": "냄새", "desc": "상대가 숨긴 것의 냄새를 맡아 대충 알려 준다", "charges": 1},
+	# Floor 4 monsters. So far only their liar's dice skills exist (floors 6-9 add the rest).
+	"arachne": {"skill": "별 세기", "desc": "상대 컵 속 별(1)이 몇 개인지 알려 준다", "charges": 1},
+	"gargoyle": {"skill": "돌 얼굴", "desc": "이번 판 한 번, 상대가 '거짓말!'을 못 하고 더 불러야 한다", "charges": 1},
 }
 ## The same companions do something that fits each game. Missing entries fall back to
 ## COMPANION_SKILLS. Uses are still shared: one per run, whatever the game.
 const GAME_SKILLS := {
+	"holdem": {
+		"armor": {"skill": "엄호", "desc": "이번 판에 걸어 두면, 폴드해도 건 칩을 돌려받는다"},
+		"cerberus": {"skill": "냄새", "desc": "상대 손패에 페어가 있는지, 큰 카드(10 이상)가 몇 장인지 맡는다"},
+	},
+	"oddeven": {
+		"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 지더라도 칩을 하나도 잃지 않는다"},
+		"cerberus": {"skill": "냄새", "desc": "사발 밑 구슬이 많은지(4·5개) 적은지(1~3개) 맡는다"},
+	},
+	"liar": {
+		"goblin": {"skill": "계산", "desc": "지금 선언이 맞을 확률을 내 주사위로 계산해 준다"},
+		"rat": {"skill": "훔쳐보기", "desc": "상대 컵 속 주사위 두 개를 훔쳐본다"},
+		"mimic": {"skill": "되굴리기", "desc": "내 주사위 중 쓸모없는 것들을 삼켰다가 다시 굴려 준다 (내 첫 선언 전까지)"},
+		"imp": {"skill": "속삭임", "desc": "상대가 방금 한 선언이 진짜인지 허세인지 귓속말로 알려 준다"},
+		"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 져도 참가비만큼만 잃는다"},
+		"cerberus": {"skill": "냄새", "desc": "상대 컵 속에 지금 선언한 눈이 없는지, 조금인지, 많은지 맡는다"},
+	},
 	"blackjack": {
 		"goblin": {"skill": "계산", "desc": "한 장 더 받으면 터질 확률과, 지금 멈추면 이길 확률을 계산해 준다"},
 		"rat": {"skill": "훔쳐보기", "desc": "상대가 엎은 카드를 훔쳐본다"},
 		"mimic": {"skill": "삼키기", "desc": "방금 받은 카드 한 장을 삼켜 없던 일로 만든다"},
 		"imp": {"skill": "밑장 보기", "desc": "다음에 나올 카드를 귓속말로 알려 준다"},
+		"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 21을 넘겨도 한 번은 무승부로 막아 준다"},
+		"cerberus": {"skill": "냄새", "desc": "상대가 엎은 카드가 큰지 작은지 냄새로 맡는다"},
 	},
 }
 
@@ -113,6 +135,26 @@ var opponents := {
 		"color": Color(0.32, 0.26, 0.3),
 		"companion": "숨긴 것의 냄새를 맡는다",
 	},
+	# Floor 4, the forbidden archive. The arachne is an apprentice of Arachne, the liar's
+	# dice queen of the four heavenly kings (floor 38).
+	"arachne": {
+		"name": "아라크네 사서",
+		"personality": OpponentAI.Personality.ARACHNE,
+		"chips": 96,
+		"bounty": 44,
+		"art": "arachne",
+		"color": Color(0.56, 0.42, 0.7),
+		"companion": "남의 주사위를 계산해 준다",
+	},
+	"gargoyle": {
+		"name": "가고일 꼬마",
+		"personality": OpponentAI.Personality.GARGOYLE,
+		"chips": 88,
+		"bounty": 44,
+		"art": "gargoyle",
+		"color": Color(0.55, 0.58, 0.6),
+		"companion": "돌처럼 버텨 준다",
+	},
 }
 
 ## Floors built so far. The rest of the 40 are in docs/GDD.md.
@@ -123,10 +165,12 @@ const FLOORS := {
 		"intro": "2층은 홀짝. 쥔 구슬이 홀인지 짝인지, 몸짓을 보고 맞혀라."},
 	3: {"area": "근위대 병영", "subtitle": "블랙잭 · 21을 넘기지 마라", "bg": "floor3_bg", "cold": false, "opponents": ["armor", "cerberus"], "blinds": [3, 6], "ante": 3,
 		"intro": "3층은 블랙잭. 엎어 둔 카드는 몸짓으로 읽어라."},
+	4: {"area": "금서 서고", "subtitle": "라이어 다이스 · 거짓 선언을 가려내라", "bg": "floor4_bg", "cold": false, "opponents": ["arachne", "gargoyle"], "blinds": [4, 8], "ante": 4,
+		"intro": "4층은 라이어 다이스. 선언이 진짜인지, 몸짓을 보고 가려내라."},
 	5: {"area": "마왕군 오락실", "subtitle": "휴식층 · 한 판 최대 5칩", "bg": "floor5_bg", "cold": false, "opponents": [], "rest": true,
 		"intro": "5층은 휴식층. 경마, 슬롯, 대소 주사위, 복권을 가볍게 한 판씩."},
 }
-const LAST_BUILT_FLOOR := 3
+const LAST_BUILT_FLOOR := 5
 
 var soul_chips := START_CHIPS
 var floor_number := 1
@@ -260,7 +304,7 @@ func companion_skill(id: String, game_id: String = "") -> Dictionary:
 	return skill
 
 
-## Blackjack ante for this floor (each side puts this in before the cards).
+## Blackjack and liar's dice ante for this floor (each side puts this in before the cards).
 func ante() -> int:
 	return int(floor_data().get("ante", floor_number))
 
