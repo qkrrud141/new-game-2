@@ -15,6 +15,13 @@ const STEED_COLORS := [
 	[Color("3d5a3a"), Color("a65cff")],
 ]
 
+## Tripo steed models (assets/models/steed_<name>.glb, one per lane in HorseRace order). A lane
+## without a model file keeps the shape-built stand-in below. The models gallop to the right
+## (+X) after turning STEED_YAW degrees about Y, and are scaled to STEED_LENGTH metres long.
+const STEED_NAMES := ["black", "blue", "red", "green"]
+const STEED_YAW := 33.0
+const STEED_LENGTH := 0.3
+
 var selected := 0
 var winner := -1
 ## Optional fixed finishing order for mock-ups and tests.
@@ -23,6 +30,7 @@ var stacked: Array[int] = []
 var _lanes: Array[Button] = []
 var _steeds: Array[Node3D] = []
 var _legs: Array = []
+var _rocks := {}
 var _manes: Array = []
 var _marker: MeshInstance3D
 var _tracks: Array = []
@@ -110,6 +118,9 @@ func _build_track() -> void:
 
 ## Placeholder nightmare steed (until a Tripo model): chunky body, big head, flame mane and tail.
 func _make_steed(i: int) -> Node3D:
+	var path := "res://assets/models/steed_%s.glb" % STEED_NAMES[i]
+	if ResourceLoader.exists(path):
+		return _make_steed_model(i, path)
 	var body_color: Color = STEED_COLORS[i][0]
 	var flame: Color = STEED_COLORS[i][1]
 	var root := Node3D.new()
@@ -142,6 +153,37 @@ func _make_steed(i: int) -> Node3D:
 	root.add_child(tail)
 	mane.append(tail)
 	_manes.append(mane)
+	var glow := OmniLight3D.new()
+	glow.light_color = flame
+	glow.light_energy = 0.5
+	glow.omni_range = 0.25
+	glow.position = Vector3(0.02, 0.2, 0)
+	root.add_child(glow)
+	return root
+
+
+## A Tripo steed: feet on the lane at y = 0, centred on x/z, rocking in the gallop (see _apply_race_pose).
+func _make_steed_model(i: int, path: String) -> Node3D:
+	var flame: Color = STEED_COLORS[i][1]
+	var root := Node3D.new()
+	var rock := Node3D.new()
+	root.add_child(rock)
+	var model := (load(path) as PackedScene).instantiate() as Node3D
+	model.rotation.y = deg_to_rad(STEED_YAW)
+	var turn := Transform3D(model.basis, Vector3.ZERO)
+	var box := AABB()
+	var first := true
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		var local := turn * (mesh as MeshInstance3D).get_aabb()
+		box = local if first else box.merge(local)
+		first = false
+	var size := STEED_LENGTH / maxf(box.size.x, 0.01)
+	model.scale = Vector3.ONE * size
+	model.position = Vector3(-box.get_center().x * size, -box.position.y * size, -box.get_center().z * size)
+	rock.add_child(model)
+	_legs.append([])
+	_manes.append([])
+	_rocks[i] = rock
 	var glow := OmniLight3D.new()
 	glow.light_color = flame
 	glow.light_energy = 0.5
@@ -259,8 +301,10 @@ func _apply_race_pose() -> void:
 		_steeds[i].position.x = _nose_x(p)
 		var gallop := _race_time * 22.0 + i * 1.7
 		_steeds[i].position.y = TABLE_Y + 0.012 + absf(sin(gallop)) * 0.012
-		for j in 4:
+		for j in _legs[i].size():
 			_legs[i][j].rotation.z = sin(gallop + (0.0 if j % 2 == 0 else PI)) * 0.6
+		if _rocks.has(i):
+			(_rocks[i] as Node3D).rotation.z = sin(gallop) * 0.07
 	_place_marker()
 
 
@@ -284,8 +328,10 @@ func _camera_follow(delta: float) -> void:
 
 func _finish() -> void:
 	for i in _steeds.size():
-		for j in 4:
+		for j in _legs[i].size():
 			_legs[i][j].rotation.z = 0.0
+		if _rocks.has(i):
+			(_rocks[i] as Node3D).rotation.z = 0.0
 	var hop := create_tween().set_loops(2)
 	var base_y := _steeds[winner].position.y
 	hop.tween_property(_steeds[winner], "position:y", base_y + 0.06, 0.14).set_trans(Tween.TRANS_SINE)
