@@ -216,6 +216,11 @@ func _play_blackjack(rng: RandomNumberGenerator, table: Node, count: int) -> int
 		if options.is_empty():
 			continue
 		var pick: Button = options[rng.randi_range(0, options.size() - 1)]
+		# Make sure both basic moves get exercised however the dice fall.
+		if not used.has("히트") and not table._hit_button.disabled:
+			pick = table._hit_button
+		elif not used.has("스탠드") and not table._stand_button.disabled:
+			pick = table._stand_button
 		used[pick.text.get_slice("\n", 0)] = true
 		pick.pressed.emit()
 	print("SMOKE blackjack moves used: %s" % [used.keys()])
