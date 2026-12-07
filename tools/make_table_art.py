@@ -90,17 +90,17 @@ def ui_skin():
     action_icons()
 
 
-# Buttons are "demon castle plaques": an iron frame with gold rivets and trim, an enamel
-# face, and two bone horns rising from the top corners. Saved at 2x: 9-slice margins are 12 px.
+# Buttons are iron plaques: an iron frame with gold rivets and trim around an enamel face.
+# Saved at 2x: the face starts 8 px in from every edge.
 IRON, IRON_LIGHT, IRON_DARK = hexc("3a3140"), hexc("5c5066"), hexc("241d28")
 GOLD, GOLD_LIGHT = hexc("d6a447"), hexc("f6d98a")
 IVORY, IVORY_DARK = hexc("ece0c4"), hexc("a8987a")
 
-def plaque(top, bottom, state="normal", W=20, H=20):
+def plaque(top, bottom, state="normal", W=20, H=16):
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     sink = 1 if state == "pressed" else 0
-    y0, y1 = 4 + sink, H - 1
+    y0, y1 = sink, H - 1
     dim = state == "disabled"
     if dim:
         top, bottom = shade(top, -0.55), shade(bottom, -0.55)
@@ -121,20 +121,6 @@ def plaque(top, bottom, state="normal", W=20, H=20):
         c = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)) + (255,)
         d.line([4, y, W - 5, y], fill=c)
     d.line([4, face_top, W - 5, face_top], fill=shade(top, 0.25))
-    # horns rising from the top corners, rooted in the frame
-    for side in (0, 1):
-        def X(x):
-            return x if side == 0 else W - 1 - x
-        horn = [(2, y0 + 1, ivory_dark), (3, y0 + 1, ivory_dark), (2, y0, ivory), (3, y0, ivory_dark), (4, y0, ivory_dark),
-                (2, y0 - 1, ivory), (3, y0 - 1, ivory_dark), (1, y0 - 2, ivory), (2, y0 - 2, ivory),
-                (1, y0 - 3, ivory), (0, y0 - 4, ivory), (1, y0 - 4, ivory_dark)]
-        for (x, y, c) in horn:
-            img.putpixel((X(x), y), c)
-        for (x, y, c) in horn:
-            for dx, dy in ((-1, 0), (1, 0), (0, -1), (-1, -1)):
-                nx, ny = X(x) + (dx if side == 0 else -dx), y + dy
-                if 0 <= nx < W and 0 <= ny < H and img.getpixel((nx, ny))[3] == 0:
-                    img.putpixel((nx, ny), OUTLINE)
     # rivets
     for (x, y) in [(2, y0 + 2), (W - 3, y0 + 2), (2, y1 - 2), (W - 3, y1 - 2)]:
         img.putpixel((x, y), gold_light)
