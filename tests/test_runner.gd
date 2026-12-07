@@ -61,6 +61,7 @@ func _initialize() -> void:
 		"test_early_first_read_and_tips",
 		"test_early_first_hand_deck",
 		"test_early_sfx_dropins",
+		"test_music_tracks",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -1286,4 +1287,25 @@ func test_early_sfx_dropins() -> bool:
 	var table_src := FileAccess.get_file_as_string("res://src/table/table_3d.gd")
 	for cue in ["tell_caught", "milestone_50", "milestone_25", "allin_hush", "read_success", "notebook_open"]:
 		check(table_src.contains("\"%s\": {" % cue), "SFX_CUES maps %s" % cue)
+	return true
+
+
+## The composer's 10 tracks are in by name, load, and loop (or not) as the README says.
+func test_music_tracks() -> bool:
+	var game: Node = root.get_node("Game")
+	var loops := {"lobby": true, "opening": false, "floor1": true, "floor2": true, "floor3": true, "floor4": true,
+		"floor5": true, "tension": true, "victory": false, "defeat": false}
+	for key in loops:
+		var info: Dictionary = game.MUSIC_TRACKS[key]
+		var path: String = game.MUSIC_DIR + info["file"]
+		check(ResourceLoader.exists(path), "%s is in (%s)" % [path, key])
+		var stream := load(path) as AudioStreamOggVorbis
+		check(stream != null and stream.get_length() > 1.0, "%s loads" % path)
+		if stream:
+			check_eq(stream.loop, loops[key], "%s loop setting" % key)
+	check(game.MUSIC_DB["map"] < game.MUSIC_DB["table"], "map music sits under the table")
+	check(game.TENSION_OVERLAY_DB <= -3.0, "tension overlay at least 3 dB under the table track")
+	check_eq(game.GAME_MUSIC[game.FLOOR_GAMES[3]], "floor3", "floor 3 plays the blackjack track")
+	check_eq(game.GAME_MUSIC[game.FLOOR_GAMES[8]], "floor3", "floor 8 repeats it")
+	check_eq(game.GAME_MUSIC[game.FLOOR_GAMES[5]], "floor5", "the rest floor has its own track")
 	return true

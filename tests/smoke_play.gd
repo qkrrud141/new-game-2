@@ -272,6 +272,7 @@ func _initialize() -> void:
 	await _seconds(1.5)
 
 	await _play_rest_floor(game)
+	await _check_music(game)
 
 	print("SMOKE done, %d failed checks" % failed)
 	quit(1 if failed > 0 else 0)
@@ -681,3 +682,25 @@ func _check(condition: bool, label: String) -> void:
 	else:
 		failed += 1
 		push_error("SMOKE FAIL: " + label)
+
+
+## Music by place: every new track loaded, the floor's track at its table, the tension layer
+## when the monster drops under 25% (overlay on floors 1-4), a sting at the match end.
+func _check_music(game: Node) -> void:
+	for key in game.MUSIC_TRACKS:
+		_check(game.music_loaded.get(key, "") == game.MUSIC_TRACKS[key]["file"], "music %s loads %s" % [key, game.MUSIC_TRACKS[key]["file"]])
+	game.floor_number = 3
+	game.soul_chips = maxi(game.soul_chips, 120)
+	game.opponent_chips["armor"] = 6
+	game.enter_table("armor", Vector2(224, 118))
+	await _seconds(1.5)
+	_check(game._current_track == "floor3", "floor 3 table plays the blackjack track (%s)" % game._current_track)
+	_check(game.tension_layer_on(), "a monster under 25%% brings in the tension layer")
+	var tension: AudioStreamPlayer = game._music_players["tension"]
+	var base: AudioStreamPlayer = game._music_players["floor3"]
+	await _seconds(1.0)
+	_check(tension.playing and tension.volume_db <= base.volume_db - 3.0, "tension rides >= 3 dB under the table track (%.1f vs %.1f)" % [tension.volume_db, base.volume_db])
+	current_scene._leave()
+	await _seconds(1.5)
+	game.opponent_chips.erase("armor")
+	_check(not game.tension_layer_on(), "leaving the table drops the tension layer")

@@ -477,7 +477,7 @@ func _update_ui() -> void:
 	_update_actions()
 	_update_companions()
 	_update_stake_label()
-	Game.set_tension(_stakes())
+	Game.set_tension_layer(_tension_wanted())
 
 
 func _update_actions() -> void:

@@ -30,6 +30,7 @@ var _fade: ColorRect
 
 
 func _ready() -> void:
+	Game.play_music("opening")
 	_build_ui()
 	_show_scene(0, true)
 

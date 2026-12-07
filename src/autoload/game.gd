@@ -18,12 +18,33 @@ const FLOOR_GAMES := {1: "holdem", 2: "oddeven", 3: "blackjack", 4: "liar", 5: "
 ## v1.1 (20f_structure.md §5-1): 60 = 15 big blinds on floor 1, so one lost all-in is not the end.
 const START_CHIPS := 60
 const FADE_TIME := 0.35
-const MUSIC := {
-	"floor": preload("res://assets/music/floor_theme.ogg"),
-	"table": preload("res://assets/music/table_base.ogg"),
-	"tension": preload("res://assets/music/table_tension.ogg"),
+## Music by name (HANDOFF.md "음악"). Each track: its file in assets/music/, the old track
+## used when that file is missing, and whether it loops. Replacing a file with the same name
+## needs no code change. The new set is -16 LUFS, 2-4 dB louder than the old one, so the
+## levels below follow the composer's README (map -13.5, table -11).
+const MUSIC_DIR := "res://assets/music/"
+const MUSIC_TRACKS := {
+	"lobby": {"file": "title_lobby.ogg", "fallback": "floor_theme.ogg", "loop": true},
+	"opening": {"file": "opening_story.ogg", "fallback": "floor_theme.ogg", "loop": false},
+	"floor1": {"file": "floor1_dungeon.ogg", "fallback": "table_base.ogg", "loop": true},
+	"floor2": {"file": "floor2_oddeven.ogg", "fallback": "table_base.ogg", "loop": true},
+	"floor3": {"file": "floor3_blackjack.ogg", "fallback": "table_base.ogg", "loop": true},
+	"floor4": {"file": "floor4_liarsdice.ogg", "fallback": "table_base.ogg", "loop": true},
+	"floor5": {"file": "floor5_rest.ogg", "fallback": "floor_theme.ogg", "loop": true},
+	"tension": {"file": "tension_layer.ogg", "fallback": "table_tension.ogg", "loop": true},
+	"victory": {"file": "victory_sting.ogg", "fallback": "", "loop": false},
+	"defeat": {"file": "defeat_sting.ogg", "fallback": "", "loop": false},
 }
-const MUSIC_DB := {"floor": -11.0, "table": -9.0}
+## Volume per place: the floor map sits 2.5 dB under the table ("outside the door").
+const MUSIC_DB := {"lobby": -13.5, "opening": -12.0, "map": -13.5, "table": -11.0, "rest": -12.0, "sting": -10.0}
+## Floors 1-4 tables: the tension layer rides on the table track this much lower (>= 3 dB).
+const TENSION_OVERLAY_DB := -4.0
+const TENSION_FADE_IN := 0.8
+const TENSION_FADE_OUT := 1.5
+## Floor 5: the tension track replaces the rest track with this crossfade.
+const TENSION_SWAP_FADE := 1.0
+## The game's music track for a floor: floors 6+ repeat 1-4 by game, the rest floor has its own.
+const GAME_MUSIC := {"holdem": "floor1", "oddeven": "floor2", "blackjack": "floor3", "liar": "floor4", "rest": "floor5"}
 const SILENT_DB := -60.0
 const META_PATH := "user://meta.cfg"
 const OPENING_SCENE := "res://scenes/opening.tscn"
@@ -232,7 +253,10 @@ var music_on := true
 var _music_players := {}
 var _music_fades := {}
 var _current_music := ""
-var _tension := 0.0
+var _current_track := ""
+var _tension_on := false
+## Which file each track really got (for the music check): "" = none at all.
+var music_loaded := {}
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
 var _switching := false
@@ -245,6 +269,8 @@ func _ready() -> void:
 	floor_start_chips = soul_chips
 	_setup_input()
 	_setup_music()
+	if "--music-check" in OS.get_cmdline_user_args():
+		_music_check_and_quit.call_deferred()
 	_fade_layer = CanvasLayer.new()
 	_fade_layer.layer = 100
 	add_child(_fade_layer)
@@ -640,37 +666,136 @@ func _setup_music() -> void:
 	AudioServer.add_bus()
 	var bus := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(bus, "Music")
-	for key in MUSIC:
-		var stream: AudioStreamOggVorbis = MUSIC[key]
-		stream.loop = true
+	# Stings get their own bus so the music duck under them doesn't duck them too.
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(AudioServer.bus_count - 1, "Sting")
+	for key in MUSIC_TRACKS:
+		var stream := _load_track(key)
+		if stream == null:
+			continue
 		var player := AudioStreamPlayer.new()
 		player.stream = stream
-		player.bus = "Music"
+		player.bus = "Sting" if key in ["victory", "defeat"] else "Music"
 		player.volume_db = SILENT_DB
 		add_child(player)
 		_music_players[key] = player
 
 
-## "floor" or "table". Cross-fades from whatever is playing; the table also starts its
-## tension layer in sync (silent until set_tension raises it).
-func play_music(key: String) -> void:
-	if key == _current_music:
+## Exported-build smoke (`SoulStakes.exe -- --music-check`): prints which file every track
+## got and quits, exit code 1 when a track fell back to an old file or is missing.
+func _music_check_and_quit() -> void:
+	var good := 0
+	for key in MUSIC_TRACKS:
+		var want: String = MUSIC_TRACKS[key]["file"]
+		var got: String = music_loaded.get(key, "")
+		var player: AudioStreamPlayer = _music_players.get(key)
+		var ok := got == want and player != null and player.stream.get_length() > 1.0
+		if ok:
+			good += 1
+		print("MUSIC %s: %s -> %s (%.1f s)" % ["ok" if ok else "FAIL", key, got if got != "" else "missing", player.stream.get_length() if player else 0.0])
+	print("MUSIC check: %d/%d tracks loaded" % [good, MUSIC_TRACKS.size()])
+	get_tree().quit(0 if good == MUSIC_TRACKS.size() else 1)
+
+
+## The track's file, or the old file when it is missing (null when neither is there).
+func _load_track(key: String) -> AudioStream:
+	var info: Dictionary = MUSIC_TRACKS[key]
+	music_loaded[key] = ""
+	for file in [info["file"], info["fallback"]]:
+		if file == "" or not ResourceLoader.exists(MUSIC_DIR + file):
+			continue
+		var stream := load(MUSIC_DIR + file) as AudioStream
+		if stream == null:
+			continue
+		if stream is AudioStreamOggVorbis:
+			(stream as AudioStreamOggVorbis).loop = bool(info["loop"])
+		music_loaded[key] = file
+		return stream
+	return null
+
+
+## The track and level for a place: "lobby", "opening", "floor" (this floor's map) or
+## "table" (this floor's table / rest games).
+func _music_for(place: String) -> Array:
+	if place in ["lobby", "opening"]:
+		return [place, MUSIC_DB[place]]
+	var track: String = GAME_MUSIC.get(FLOOR_GAMES.get(floor_number, "holdem"), "floor1")
+	if track == "floor5":
+		return [track, MUSIC_DB["rest"]]
+	return [track, MUSIC_DB["map"] if place == "floor" else MUSIC_DB["table"]]
+
+
+## "lobby", "opening", "floor" or "table". Cross-fades from whatever is playing; the same
+## track (a floor's map and its table) just changes level. The tension layer goes quiet.
+func play_music(place: String) -> void:
+	var pick := _music_for(place)
+	var track: String = pick[0]
+	if place == _current_music and track == _current_track:
 		return
-	_current_music = key
+	_current_music = place
+	_tension_on = false
 	for other in _music_players:
+		if other in ["victory", "defeat"]:
+			continue
 		var player: AudioStreamPlayer = _music_players[other]
-		var wanted: bool = other == key or (key == "table" and other == "tension")
-		if wanted:
+		if other == track:
 			if not player.playing:
 				player.play()
-			var target: float = MUSIC_DB.get(other, SILENT_DB) if other != "tension" else _tension_db()
-			_fade(other, target, 1.2, false)
+			_fade(other, float(pick[1]), 1.2, false)
 		elif player.playing:
 			_fade(other, SILENT_DB, 0.9, true)
-	if key == "table":
-		var base: AudioStreamPlayer = _music_players["table"]
-		var tension: AudioStreamPlayer = _music_players["tension"]
-		tension.play(base.get_playback_position())
+	_current_track = track
+
+
+## On when the monster is under 25% of its chips (fear band "terrified").
+## Floors 1-4: the tension layer rides on the table track, TENSION_OVERLAY_DB under it, started
+## at the same position (same 96 BPM grid). Floor 5: it crossfades in place of the rest track.
+func set_tension_layer(on: bool) -> void:
+	if on == _tension_on or _current_music != "table" or not _music_players.has("tension"):
+		return
+	_tension_on = on
+	var tension: AudioStreamPlayer = _music_players["tension"]
+	var base: AudioStreamPlayer = _music_players.get(_current_track)
+	var table_db := float(_music_for("table")[1])
+	if _current_track == "floor5":
+		if on:
+			tension.play(0.0)
+			_fade("tension", table_db, TENSION_SWAP_FADE, false)
+			if base:
+				_fade(_current_track, SILENT_DB, TENSION_SWAP_FADE, false)
+		else:
+			_fade("tension", SILENT_DB, TENSION_SWAP_FADE, true)
+			if base:
+				_fade(_current_track, table_db, TENSION_SWAP_FADE, false)
+		return
+	if on:
+		if not tension.playing:
+			tension.play(base.get_playback_position() if base and base.playing else 0.0)
+		_fade("tension", table_db + TENSION_OVERLAY_DB, TENSION_FADE_IN, false)
+	else:
+		_fade("tension", SILENT_DB, TENSION_FADE_OUT, true)
+
+
+func tension_layer_on() -> bool:
+	return _tension_on
+
+
+## Win / lose sting: the music bus ducks to -12 dB for the sting, then comes back over 1.5 s.
+func play_sting(won: bool) -> void:
+	var key := "victory" if won else "defeat"
+	var player: AudioStreamPlayer = _music_players.get(key)
+	if player == null:
+		return
+	player.volume_db = MUSIC_DB["sting"]
+	player.play()
+	var bus := AudioServer.get_bus_index("Music")
+	if _hush_tween and _hush_tween.is_valid():
+		_hush_tween.kill()
+	var set_db := func(db: float) -> void: AudioServer.set_bus_volume_db(bus, db)
+	_hush_tween = create_tween()
+	_hush_tween.tween_method(set_db, AudioServer.get_bus_volume_db(bus), -12.0, 0.3)
+	_hush_tween.tween_interval(maxf(player.stream.get_length() - 1.0, 0.5))
+	_hush_tween.tween_method(set_db, -12.0, 0.0, 1.5)
 
 
 ## The all-in hush: the whole music bus dips for `seconds`, then comes back.
@@ -687,14 +812,10 @@ func hush_music(seconds: float) -> void:
 	_hush_tween.tween_method(set_db, -20.0, 0.0, 0.5)
 
 
-## 0 calm .. 1 everything on the line. Smoothly raises the heartbeat/strings layer.
-func set_tension(value: float) -> void:
-	value = clampf(value, 0.0, 1.0)
-	if is_equal_approx(value, _tension):
-		return
-	_tension = value
-	if _current_music == "table":
-		_fade("tension", _tension_db(), 0.8, false)
+## Old continuous tension hook (pot share). The tension music now follows the monster's
+## chips (set_tension_layer); kept so older callers still compile.
+func set_tension(_value: float) -> void:
+	pass
 
 
 ## One volume fade per track at a time: a new fade replaces the running one.
@@ -710,13 +831,10 @@ func _fade(key: String, target_db: float, seconds: float, stop_after: bool) -> v
 	_music_fades[key] = tween
 
 
-func _tension_db() -> float:
-	return SILENT_DB if _tension <= 0.01 else lerpf(-26.0, -7.0, _tension)
-
-
 func toggle_music() -> void:
 	music_on = not music_on
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Music"), not music_on)
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Sting"), not music_on)
 
 
 func music_button_text() -> String:

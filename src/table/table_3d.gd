@@ -391,7 +391,7 @@ func _ready() -> void:
 	_build_ui()
 	_say(ai.line_for("greet"))
 	Game.play_music("table")
-	Game.set_tension(0.0)
+	Game.set_tension_layer(_tension_wanted())
 	_update_notebook()
 	_update_ui()
 	if not Game.tutorial_done.get(_game_id(), false):
@@ -707,6 +707,8 @@ func _end_match(prefix: String = "") -> void:
 		_say(ai.line_for("lose"))
 		_deal_say("%s의 칩이 바닥났습니다. 현상금 %d을(를) 드립니다." % [opp["name"], bounty])
 		_show_banner("완승!", COLOR_GOLD)
+		Game.set_tension_layer(false)
+		Game.play_sting(true)
 		_count_up_chips(before, player_stack)
 		var skill: Dictionary = Game.companion_skill(opp["id"], _game_id())
 		text += "%s의 칩을 모두 땄다!  현상금 +%d  ·  악명 +%d\n%s이(가) 동료가 되었다 · %s: %s" % [
@@ -721,6 +723,8 @@ func _end_match(prefix: String = "") -> void:
 		_show_result(text, true)
 	else:
 		_deal_say("영혼 칩이 바닥났습니다…")
+		Game.set_tension_layer(false)
+		Game.play_sting(false)
 		text += "영혼 칩을 모두 잃었다…"
 		_show_result(text, false)
 		_leave_button.text = "처음부터 다시"
@@ -803,6 +807,12 @@ func _is_big_raise(amount: int) -> bool:
 	return float(amount) / float(smaller) >= HUSH_RAISE_SHARE
 
 
+## Tension music (floors 1-4 overlay, see Game.set_tension_layer): the monster is under 25%
+## of the chips it sat down with.
+func _tension_wanted() -> bool:
+	return opp_stack > 0 and _full_chips > 0 and FearLines.band_for(opp_stack, _full_chips) == "terrified"
+
+
 ## Right before the monster pushes in its last chips: one last_allin line and the hush.
 func _monster_last_allin() -> void:
 	_hush(FearLines.last_allin_line(opp["id"], _fear_rng))
@@ -825,6 +835,7 @@ func _hush(line: String = "") -> void:
 ## terrified), it says one line from monster_fear_lines.json. Going down a band is also the
 ## 50% / 25% milestone (first10min.md ⑤): the dealer calls it and the monster flinches.
 func _check_fear_band() -> void:
+	Game.set_tension_layer(_tension_wanted())
 	if opp_stack <= 0:
 		return
 	var band := FearLines.band_for(opp_stack, _full_chips)
@@ -2629,7 +2640,7 @@ func _update_ui() -> void:
 	_update_actions()
 	_update_companions()
 	_update_stake_label()
-	Game.set_tension(_stakes())
+	Game.set_tension_layer(_tension_wanted())
 
 
 ## How much is on the line right now, 0..1, for the music's tension layer.

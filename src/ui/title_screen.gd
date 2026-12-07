@@ -48,8 +48,7 @@ var _starting := false
 func _ready() -> void:
 	_build_world()
 	_build_ui()
-	Game.play_music("floor")
-	Game.set_tension(0.0)
+	Game.play_music("lobby")
 
 
 func _process(delta: float) -> void:
