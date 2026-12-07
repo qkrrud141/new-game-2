@@ -323,6 +323,12 @@ func can_go_up() -> bool:
 	return all_defeated() and FLOORS.has(floor_number + 1)
 
 
+## From the title screen into the first floor.
+func start_game() -> void:
+	has_floor_position = false
+	_switch_to(FLOOR_SCENE)
+
+
 func go_up() -> void:
 	var cleared := floor_number
 	add_infamy(5 * cleared)

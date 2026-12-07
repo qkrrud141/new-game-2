@@ -1,13 +1,13 @@
 ; Engine configuration file.
-; Godot 4.7 project for "마왕성 올인" (working title). See docs/GDD.md.
+; Godot 4.7 project for "Soul Stakes" (마왕성의 도박사). See docs/GDD.md.
 
 config_version=5
 
 [application]
 
-config/name="마왕성 올인"
+config/name="Soul Stakes"
 config/description="Gambling roguelike prototype: climb the demon king's castle with chips instead of a sword."
-run/main_scene="res://scenes/floor_2d.tscn"
+run/main_scene="res://scenes/title.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [autoload]
