@@ -21,18 +21,28 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	await process_frame
 	var game: Node = root.get_node("Game")
-	game.floor_number = 1
-	game.enter_table("goblin", Vector2(400, 420))
+	var blackjack := mode.begins_with("blackjack")
+	game.floor_number = 3 if blackjack else 1
+	game.enter_table("armor" if blackjack else "goblin", Vector2(400, 420))
 	await create_timer(1.6).timeout
 	var table: Node = current_scene
 	if table._overlay.visible:
 		table._overlay_skip.pressed.emit()
 	for i in 300:
-		if not table._call_button.disabled:
+		if (table._player_can_act() if blackjack else not table._call_button.disabled):
 			break
 		await create_timer(0.05).timeout
+	if blackjack:
+		# A long hand on both sides, so the result rows are as wide as they get.
+		var mine: Array[int] = [Cards.make(2, 0), Cards.make(3, 1), Cards.make(4, 2), Cards.make(5, 3), Cards.make(6, 0)]
+		var theirs: Array[int] = [Cards.make(10, 1), Cards.make(2, 2), Cards.make(3, 3), Cards.make(13, 0)]
+		table.player_cards = mine
+		table.monster_cards = theirs
+		table._showdown_seen = true
 	# The text a real showdown leaves before the match ends (win, cards, infamy, notebook, tilt).
 	var prefix := "승리! 내 투 페어(킹과 7) vs 상대 원 페어(9).\n상대 카드: ♠9 ♦4\n악명 +1\n본 버릇을 수첩에 적었다.\n고블린 계산원이(가) 열받았다! (분노 1/2)"
+	if blackjack:
+		prefix = "승리! 내 20 vs 상대 25 버스트.\n악명 +1\n본 버릇을 수첩에 적었다.\n갑옷 파수꾼이(가) 열받았다! (분노 1/2)"
 	if mode == "short":
 		table._show_banner("승리 +4", Color(1.0, 0.82, 0.3))
 		table._show_result("승리! 내 투 페어 vs 상대 원 페어.\n악명 +1", true)
