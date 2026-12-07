@@ -160,7 +160,7 @@ func _initialize() -> void:
 	await _seconds(1.0)
 	_check(game.floor_number == 3, "tapping the open stairs climbs to floor 3")
 	_check(current_scene != null and current_scene.tables.has("armor") and current_scene.tables.has("cerberus"), "floor 3 has the armor and the cerberus")
-	game.soul_chips = maxi(game.soul_chips, 40)
+	game.soul_chips = maxi(game.soul_chips, 120)
 	game.enter_table("armor", Vector2(224, 118))
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Blackjack3D" and current_scene.opp["id"] == "armor", "floor 3 opens the blackjack table with the armor")
@@ -193,7 +193,7 @@ func _initialize() -> void:
 	_check(game.floor_number == 4, "tapping the open stairs climbs to floor 4")
 	_check(current_scene != null and current_scene.tables.has("arachne") and current_scene.tables.has("gargoyle"), "floor 4 has the arachne and the gargoyle")
 	for id in ["arachne", "gargoyle"]:
-		game.soul_chips = maxi(game.soul_chips, 40)
+		game.soul_chips = maxi(game.soul_chips, 120)
 		game.enter_table(id, Vector2(224, 118))
 		await _seconds(1.5)
 		_check(current_scene != null and current_scene.name == "LiarsDice3D" and current_scene.opp["id"] == id, "floor 4 opens the liar's dice table with the %s" % id)
