@@ -957,7 +957,7 @@ func test_liars_dice_floor_setup() -> bool:
 	for id in floor4["opponents"]:
 		check(game.opponents.has(id), "%s is a known opponent" % id)
 		check(game.COMPANION_SKILLS.has(id), "%s can join as a companion" % id)
-		check(PlaceholderMonsters.has(game.opponents[id]["art"]), "%s has a stand-in body until its model arrives" % id)
+		check(ResourceLoader.exists("res://assets/models/%s.glb" % game.opponents[id]["art"]), "%s has its Tripo 3D model" % id)
 		check(ResourceLoader.exists("res://assets/table/%s_idle.png" % game.opponents[id]["art"]), "%s has table portraits" % id)
 		check(ResourceLoader.exists("res://assets/sprites/%s_0.png" % game.opponents[id]["art"]), "%s has a floor sprite" % id)
 	for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus", "arachne", "gargoyle"]:
