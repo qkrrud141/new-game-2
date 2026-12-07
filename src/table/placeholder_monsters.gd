@@ -7,7 +7,7 @@ class_name PlaceholderMonsters
 ##   cerberus: "tail" wags, "head_l" / "head_c" / "head_r" perk up
 ## Remove a monster from here once its real model is in assets/models and Table3D.MODELS.
 
-const ARTS := ["armor", "cerberus"]
+const ARTS := []
 
 
 static func has(art: String) -> bool:
