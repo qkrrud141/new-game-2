@@ -255,6 +255,8 @@ var _companion_bubble_label: Label
 var _companion_bubble_tween: Tween
 var _peeked := -1
 var _whispered := false
+## The mimic's stash, armed for this hand only.
+var _stash_armed := false
 var _result_panel: PanelContainer
 var _result_title: Label
 var _result_label: Label
@@ -314,6 +316,7 @@ func _start_hand() -> void:
 	_last_banner = ""
 	_peeked = -1
 	_whispered = false
+	_stash_armed = false
 	button = 1 - button
 	var deck := Cards.new_deck(rng)
 	player_hole = [deck[0], deck[1]]
@@ -493,6 +496,9 @@ func _resolve() -> void:
 	elif winner == 0 and showdown:
 		Game.add_infamy(1)
 		lines.append("악명 +1")
+	if winner != 1 and _stash_armed:
+		_stash_armed = false
+		lines.append("이겨서 미믹의 비상금은 그냥 날아갔다.")
 	Game.soul_chips = player_stack
 	Game.count_hand(_game_id())
 	phase = Phase.RESULT
@@ -1779,6 +1785,10 @@ func _can_use_companion(id: String) -> bool:
 	if Game.charges_left(id) <= 0 or not _hand_live():
 		return false
 	match id:
+		"goblin":
+			return phase == Phase.BET
+		"mimic":
+			return not _stash_armed
 		"rat":
 			return _peeked < 0 and _opp_card_rects.size() == 2
 		"imp":
@@ -1786,31 +1796,38 @@ func _can_use_companion(id: String) -> bool:
 	return false
 
 
+## Companion buttons: one use each for the whole run; a spent skill's button disappears.
 func _update_companions() -> void:
 	for id in _companion_buttons:
 		var button: Button = _companion_buttons[id]
-		var short := _companion_short(id)
+		var left := Game.charges_left(id)
 		var skill: Dictionary = Game.COMPANION_SKILLS[id]
-		match id:
-			"goblin":
-				button.text = "%s · 승률 %d%%" % [short, roundi(player_equity * 100.0)] if _hand_live() else "%s · 계산 대기" % short
-			"mimic":
-				button.text = "%s · 비상금 %d" % [short, Game.charges_left(id)]
-			_:
-				button.text = "%s · %s %d" % [short, skill["skill"], Game.charges_left(id)]
-				button.disabled = not _can_use_companion(id)
+		button.visible = left > 0 or (id == "mimic" and _stash_armed)
+		if id == "mimic" and _stash_armed:
+			button.text = "%s · 비상금 걸림" % _companion_short(id)
+			button.disabled = true
+			continue
+		button.text = "%s · %s%s" % [_companion_short(id), skill["skill"], " ×%d" % left if left > 1 else ""]
+		button.disabled = not _can_use_companion(id)
 
 
 func _use_companion(id: String) -> void:
+	if not _can_use_companion(id) or not Game.use_companion(id):
+		return
 	_play("tick")
+	_apply_companion(id)
+	_update_companions()
+
+
+## What each companion does here; other games override this for their own rules.
+func _apply_companion(id: String) -> void:
 	match id:
 		"goblin":
 			_companion_say(id, _goblin_advice())
 		"mimic":
-			_companion_say(id, "비상금 %d번 남음. 크게 지면 상자에서 칩 절반을 꺼내 줄게. 철컥." % Game.charges_left(id))
+			_stash_armed = true
+			_companion_say(id, "철컥. 이번 판에 비상금 걸었어. 지면 잃은 칩 절반을 돌려줄게.")
 		"rat":
-			if not _can_use_companion(id) or not Game.use_companion(id):
-				return
 			_peeked = rng.randi_range(0, 1)
 			var rect := _opp_card_rects[_peeked]
 			rect.texture = _card_textures[opp_hole[_peeked]]
@@ -1818,32 +1835,28 @@ func _use_companion(id: String) -> void:
 			_play("flip")
 			_companion_say(id, "찍찍… 한 장은 %s야." % Cards.label(opp_hole[_peeked]))
 		"imp":
-			if not _can_use_companion(id) or not Game.use_companion(id):
-				return
 			_whispered = true
 			_play("flip")
 			_companion_say(id, IMP_WHISPERS[opp_plan])
-	_update_companions()
 
 
 ## The goblin teaches pot odds: compare the chance to win with the share of the pot a call costs.
 func _goblin_advice() -> String:
-	if not _hand_live():
-		return "카드가 나오면 계산해 줄게."
 	var pct := roundi(player_equity * 100.0)
 	if betting == null or betting.finished or betting.to_call(0) == 0:
-		return "이길 확률 %d%%쯤. 공짜로 볼 수 있으면 일단 보는 거야." % pct
+		return "이길 확률 %d%%. 공짜로 볼 수 있으면 일단 보는 거야." % pct
 	var to_call := mini(betting.to_call(0), betting.stacks[0])
 	var need := roundi(100.0 * to_call / float(betting.pot() + to_call))
 	return "이길 확률 %d%%. 콜하려면 %d%%는 넘어야 본전이야. %s" % [pct, need, "따라가!" if pct >= need else "접는 게 낫겠어."]
 
 
-## Mimic companion: once per table, a big loss gets half its chips back (out of the chest).
+## The mimic's stash: if it was armed this hand and the hand was lost, half comes back.
 func _mimic_stash() -> int:
-	if not Game.has_companion("mimic"):
+	if not _stash_armed:
 		return 0
+	_stash_armed = false
 	var lost := _stack_at_hand_start - player_stack
-	if lost < big_blind * 3 or opp_stack <= 0 or not Game.use_companion("mimic"):
+	if lost <= 0 or opp_stack <= 0:
 		return 0
 	var back := mini(ceili(lost / 2.0), opp_stack)
 	player_stack += back
@@ -1857,6 +1870,7 @@ func _companion_say(id: String, text: String) -> void:
 		return
 	var index := Game.companions.find(id)
 	_companion_bubble_label.text = "%s: %s" % [_companion_short(id), text]
+	_companion_bubble.reset_size()
 	_companion_bubble.position = Vector2(250, 70 + maxi(index, 0) * 52)
 	_companion_bubble.visible = true
 	_companion_bubble.modulate.a = 1.0

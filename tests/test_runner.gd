@@ -480,15 +480,15 @@ func test_growth_companions_and_stakes() -> bool:
 	check_eq(game.infamy, infamy_before + 3, "beating a floor-1 monster gives 3 infamy")
 	check(game.has_companion("rat"), "rat joined")
 	check_eq(game.companion_names(), ["쥐 허풍쟁이"], "companion names")
-	# Skill charges refill per table; the goblin's skill is always on (no charges).
+	# Every skill is one use for the whole run; it never refills.
 	game.mark_defeated("goblin")
-	game.refill_companions()
-	check_eq(game.charges_left("rat"), 1, "rat has one peek per table")
-	check_eq(game.charges_left("goblin"), 0, "goblin is passive")
+	check_eq(game.charges_left("rat"), 1, "rat has one peek")
+	check_eq(game.charges_left("goblin"), 1, "goblin has one calculation")
 	check(game.use_companion("rat"), "peek once")
 	check(not game.use_companion("rat"), "no second peek")
-	game.refill_companions()
-	check_eq(game.charges_left("rat"), 1, "peek refills at the next table")
+	game.floor_number = 2
+	check_eq(game.charges_left("rat"), 0, "a spent skill stays spent on the next floor")
+	game.floor_number = 1
 	game.game_over()
 	check(game.companions.is_empty(), "companions leave when the run ends")
 	return true
@@ -517,7 +517,6 @@ func test_growth_infamy_upgrades() -> bool:
 	# Hands: one more use of every companion skill.
 	game.buy_upgrade("hands")
 	game.mark_defeated("imp")
-	game.refill_companions()
 	check_eq(game.charges_left("imp"), 2, "hands gives a second whisper")
 	# Soul: one revive per run.
 	check(not game.try_revive(), "no revive without the upgrade")

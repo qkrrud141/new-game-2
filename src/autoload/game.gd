@@ -25,12 +25,13 @@ const SILENT_DB := -60.0
 const META_PATH := "user://meta.cfg"
 const REVIVE_CHIPS := 10
 
-## What a beaten monster does once it joins you. charges: uses per table (0 = always on).
+## What a beaten monster does once it joins you. Every skill is one use for the whole run:
+## spend it in a pinch, or save it for a boss.
 const COMPANION_SKILLS := {
-	"goblin": {"skill": "계산", "desc": "내 승률을 대충 계산해서 알려 준다 (항상)", "charges": 0},
-	"rat": {"skill": "훔쳐보기", "desc": "테이블마다 한 번, 상대 카드 한 장을 훔쳐본다", "charges": 1},
-	"mimic": {"skill": "비상금", "desc": "테이블마다 한 번, 크게 진 판에서 잃은 칩 절반을 상자에서 꺼내 준다", "charges": 1},
-	"imp": {"skill": "속삭임", "desc": "테이블마다 한 번, 이번 판 상대의 속셈을 귓속말로 알려 준다", "charges": 1},
+	"goblin": {"skill": "계산", "desc": "지금 이길 확률과 따라갈 만한지를 계산해 준다", "charges": 1},
+	"rat": {"skill": "훔쳐보기", "desc": "상대의 숨긴 것을 하나 훔쳐본다", "charges": 1},
+	"mimic": {"skill": "비상금", "desc": "이번 판에 걸어 두면, 지는 경우 잃은 칩 절반을 돌려준다", "charges": 1},
+	"imp": {"skill": "속삭임", "desc": "상대의 속셈을 귓속말로 알려 준다", "charges": 1},
 }
 
 ## Permanent upgrades bought with infamy at the altar on floor 1. One cost per level.
@@ -38,7 +39,7 @@ const UPGRADES := {
 	"purse": {"name": "두둑한 주머니", "desc": "시작 영혼 칩 +5", "costs": [5, 10, 15, 25]},
 	"bounty": {"name": "현상금 사냥꾼", "desc": "몬스터 현상금 +50%", "costs": [8, 16]},
 	"rumor": {"name": "소문 관리", "desc": "허세꾼 평판이 25%로 시작해서 블러프가 잘 통한다", "costs": [10]},
-	"hands": {"name": "손버릇", "desc": "동료 능력을 테이블마다 한 번 더 쓴다", "costs": [20]},
+	"hands": {"name": "손버릇", "desc": "동료 능력을 한 번씩 더 쓸 수 있다", "costs": [20]},
 	"soul": {"name": "질긴 영혼", "desc": "한 판에 한 번, 칩이 바닥나도 칩 10개로 버틴다", "costs": [25]},
 }
 const UPGRADE_ORDER := ["purse", "bounty", "rumor", "hands", "soul"]
@@ -100,7 +101,7 @@ var defeated := {}
 var opponent_chips := {}
 ## Opponent ids that joined the player, in the order they were beaten.
 var companions: Array[String] = []
-## companion id -> uses left at the current table.
+## companion id -> uses left in this run (they never refill).
 var companion_charges := {}
 var floor_start_chips := START_CHIPS
 var revive_used := false
@@ -181,6 +182,7 @@ func mark_defeated(id: String) -> void:
 	defeated[id] = true
 	if not companions.has(id):
 		companions.append(id)
+		companion_charges[id] = int(COMPANION_SKILLS[id]["charges"]) + upgrade_level("hands")
 	add_infamy(3 * floor_number)
 
 
@@ -213,14 +215,6 @@ func use_companion(id: String) -> bool:
 		return false
 	companion_charges[id] = charges_left(id) - 1
 	return true
-
-
-func refill_companions() -> void:
-	companion_charges.clear()
-	for id in companions:
-		var base: int = COMPANION_SKILLS[id]["charges"]
-		if base > 0:
-			companion_charges[id] = base + upgrade_level("hands")
 
 
 func floor_game(floor_index: int = -1) -> String:
@@ -365,7 +359,6 @@ func enter_table(id: String, from_position: Vector2) -> void:
 	current_opponent_id = id
 	player_floor_position = from_position
 	has_floor_position = true
-	refill_companions()
 	_switch_to(GAME_SCENES.get(floor_game(), TABLE_SCENE))
 
 
@@ -383,6 +376,7 @@ func game_over() -> void:
 	runs += 1
 	run_infamy = 0
 	revive_used = false
+	companion_charges.clear()
 	soul_chips = start_chips()
 	floor_start_chips = soul_chips
 	floor_number = 1

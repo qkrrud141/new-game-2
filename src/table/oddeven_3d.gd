@@ -200,6 +200,7 @@ func _start_hand() -> void:
 	_staked = 0
 	_peeked = -1
 	_whispered = false
+	_stash_armed = false
 	_pot_x = POT_HOME.x
 	_pot_z = POT_HOME.y
 	bet = clampi(bet, _min_now(), _max_now())
@@ -312,6 +313,9 @@ func _settle(player_won: bool) -> void:
 		_express("worried", 1.4)
 		_play("win")
 		line = "이겼다! 칩 +%d" % amount
+		if _stash_armed:
+			_stash_armed = false
+			line += " · 미믹의 비상금은 날아갔다"
 		if amount >= (min_bet + max_bet) / 2.0:
 			var before := ai.tilt
 			ai.add_tilt(1)
@@ -472,6 +476,10 @@ func _can_use_companion(id: String) -> bool:
 	if Game.charges_left(id) <= 0 or phase != Phase.BET:
 		return false
 	match id:
+		"goblin":
+			return true
+		"mimic":
+			return not _stash_armed
 		"rat":
 			return hider == 1 and _peeked < 0
 		"imp":
@@ -479,39 +487,18 @@ func _can_use_companion(id: String) -> bool:
 	return false
 
 
-func _update_companions() -> void:
-	for id in _companion_buttons:
-		var button: Button = _companion_buttons[id]
-		var short := _companion_short(id)
-		var skill: Dictionary = Game.COMPANION_SKILLS[id]
-		match id:
-			"goblin":
-				button.text = "%s · 기록 계산" % short
-			"mimic":
-				button.text = "%s · 비상금 %d" % [short, Game.charges_left(id)]
-			_:
-				button.text = "%s · %s %d" % [short, skill["skill"], Game.charges_left(id)]
-				button.disabled = not _can_use_companion(id)
-
-
-func _use_companion(id: String) -> void:
-	_play("tick")
+func _apply_companion(id: String) -> void:
 	match id:
 		"goblin":
 			_companion_say(id, _goblin_tally())
-		"mimic":
-			_companion_say(id, "비상금 %d번 남음. 크게 지면 상자에서 칩 절반을 꺼내 줄게. 철컥." % Game.charges_left(id))
 		"rat":
-			if not _can_use_companion(id) or not Game.use_companion(id):
-				return
 			_peeked = 1
 			_companion_say(id, "찍찍… 사발 밑을 봤어. %s야!" % OddEven.parity_name(OddEven.parity_of(hidden_count)))
 		"imp":
-			if not _can_use_companion(id) or not Game.use_companion(id):
-				return
 			_whispered = true
 			_companion_say(id, "킥킥… 저 녀석은 네가 %s을 쥘 거라고 보고 있어." % OddEven.parity_name(_monster_read.get("parity", 0)))
-	_update_companions()
+		_:
+			super(id)
 
 
 ## The goblin keeps score of what the monster hid and what the player hid.

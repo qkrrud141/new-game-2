@@ -531,8 +531,9 @@ func _build_hud() -> void:
 	status_row.add_child(chip)
 	_status_label = _label(status_row, 17, COLOR_TEXT)
 	var shorts: Array[String] = []
-	for name in Game.companion_names():
-		shorts.append(name.split(" ")[0])
+	for id in Game.companions:
+		var short := String(Game.opponents[id]["name"]).split(" ")[0]
+		shorts.append(short if Game.charges_left(id) > 0 else short + "(씀)")
 	var companions := "없음" if shorts.is_empty() else ", ".join(shorts)
 	_status_label.text = "영혼 칩 %d   ·   동료: %s   ·   악명 %d" % [Game.soul_chips, companions, Game.infamy]
 
@@ -780,8 +781,9 @@ func _buy_upgrade(id: String) -> void:
 
 func _refresh_status() -> void:
 	var shorts: Array[String] = []
-	for name in Game.companion_names():
-		shorts.append(name.split(" ")[0])
+	for id in Game.companions:
+		var short := String(Game.opponents[id]["name"]).split(" ")[0]
+		shorts.append(short if Game.charges_left(id) > 0 else short + "(씀)")
 	var companions := "없음" if shorts.is_empty() else ", ".join(shorts)
 	_status_label.text = "영혼 칩 %d   ·   동료: %s   ·   악명 %d" % [Game.soul_chips, companions, Game.infamy]
 
