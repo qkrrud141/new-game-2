@@ -137,6 +137,12 @@ const TUTORIAL_PAGES := [
 	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 몸으로 티를 냅니다. 손, 고개, 어깨를 잘 지켜보세요.\n결판이 나면 그 행동이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요. 행운을 빕니다."],
 ]
 
+## Result card placement: its usual top edge, and the gap it keeps from the screen edges.
+const RESULT_TOP := 262.0
+const RESULT_MARGIN := 12.0
+## The result text never gets less room than this (it scrolls inside).
+const RESULT_MIN_TEXT := 60.0
+
 var opp: Dictionary
 var ai: OpponentAI
 var rng := RandomNumberGenerator.new()
@@ -259,6 +265,8 @@ var _whispered := false
 var _stash_armed := false
 var _result_panel: PanelContainer
 var _result_title: Label
+## Holds the result text so a long text scrolls instead of pushing the buttons off screen.
+var _result_scroll: ScrollContainer
 var _result_label: Label
 var _result_mine: HBoxContainer
 var _result_theirs: HBoxContainer
@@ -1701,7 +1709,11 @@ func _build_ui() -> void:
 	var result_box := _vbox(_result_panel, 12)
 	_result_title = _label(result_box, 40, COLOR_GOLD)
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_label = _label(result_box, 18, COLOR_TEXT)
+	_result_scroll = ScrollContainer.new()
+	_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	result_box.add_child(_result_scroll)
+	_result_label = _label(_result_scroll, 18, COLOR_TEXT)
+	_result_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_label.custom_minimum_size = Vector2(580, 0)
@@ -1906,6 +1918,7 @@ func _mini_hand(parent: Control, title: String) -> HBoxContainer:
 
 func _fill_mini_hand(row: HBoxContainer, cards: Array, face_up: bool) -> void:
 	for child in row.get_children():
+		row.remove_child(child)
 		child.queue_free()
 	for card in cards:
 		var rect := _make_card_rect(Vector2(66, 90))
@@ -2021,10 +2034,34 @@ func _show_result(text: String, can_continue: bool) -> void:
 	_next_button.visible = can_continue
 	_leave_button.text = "일어나기" if can_continue else "테이블 떠나기"
 	_result_panel.visible = true
+	_fit_result_panel()
+	# Subclasses refill the card rows after this; fit again once they have.
+	call_deferred("_fit_result_panel")
 	_result_panel.scale = Vector2.ONE * 0.9
-	_result_panel.pivot_offset = Vector2(310, 150)
 	var tween := create_tween()
 	tween.tween_property(_result_panel, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Keeps the result card inside the screen: the text gets only the height left over by the
+## title, cards and buttons (and scrolls past that), and the card moves up when it is tall.
+func _fit_result_panel() -> void:
+	if not _result_panel.visible:
+		return
+	var view := _ui.size if _ui.size.y > 0.0 else get_viewport().get_visible_rect().size
+	_result_label.size.x = maxf(_result_label.size.x, _result_label.custom_minimum_size.x)
+	var text_height := _result_label.get_combined_minimum_size().y
+	_result_scroll.custom_minimum_size.y = 0.0
+	var rest := _result_panel.get_combined_minimum_size().y
+	var room := view.y - RESULT_MARGIN * 2.0 - rest
+	_result_scroll.custom_minimum_size.y = clampf(text_height, 0.0, maxf(room, RESULT_MIN_TEXT))
+	_result_scroll.scroll_vertical = 0
+	_result_panel.reset_size()
+	var size := _result_panel.size
+	var top := minf(RESULT_TOP, view.y - RESULT_MARGIN - size.y)
+	_result_panel.position = Vector2(
+		roundf(maxf(RESULT_MARGIN, (view.x - size.x) * 0.5)),
+		roundf(maxf(RESULT_MARGIN, top)))
+	_result_panel.pivot_offset = size * 0.5
 
 
 func _show_banner(text: String, color: Color) -> void:
