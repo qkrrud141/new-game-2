@@ -44,12 +44,18 @@ const MODEL_HEIGHT := 1.45
 ## that burns out under the warm lamp.
 const MODEL_TUNING := {
 	"imp": {"lift": 0.2, "tint": Color(0.78, 0.86, 0.86)},
+	"armor": {"lift": 0.14, "tint": Color(0.86, 0.88, 0.98)},
+	"cerberus": {"lift": 0.12, "tint": Color(1.3, 1.25, 1.2)},
 }
 const MODELS := {
 	"goblin": "res://assets/models/goblin.glb",
 	"rat": "res://assets/models/rat.glb",
 	"mimic": "res://assets/models/mimic.glb",
 	"imp": "res://assets/models/imp.glb",
+	"armor": "res://assets/models/armor.glb",
+	"cerberus": "res://assets/models/cerberus.glb",
+	"arachne": "res://assets/models/arachne.glb",
+	"gargoyle": "res://assets/models/gargoyle.glb",
 	"dealer": "res://assets/models/dealer.glb",
 }
 ## Body language for 3D models, which have no faces to swap:
