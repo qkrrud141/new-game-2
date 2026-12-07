@@ -44,6 +44,7 @@ func _initialize() -> void:
 		"test_blackjack_monster_reads",
 		"test_blackjack_tells",
 		"test_blackjack_floor_setup",
+		"test_rest_floor",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -763,3 +764,8 @@ func test_blackjack_floor_setup() -> bool:
 	notebook.record("armor", "helmet", OpponentAI.Plan.BLUFF)
 	check(notebook.summary("armor")[0].begins_with("투구 들썩 1번"), "the notebook writes the helmet habit")
 	return true
+
+
+## Floor 5 (rest floor) tests live in their own file to keep this one readable.
+func test_rest_floor() -> bool:
+	return preload("res://tests/rest_tests.gd").new().run(self, root.get_node("Game"))

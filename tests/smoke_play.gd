@@ -157,6 +157,8 @@ func _initialize() -> void:
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Floor2D", "leaving blackjack returns to the floor")
 
+	await _play_rest_floor(game)
+
 	print("SMOKE done, %d failed checks" % failed)
 	quit(1 if failed > 0 else 0)
 
@@ -219,6 +221,137 @@ func _play_blackjack(rng: RandomNumberGenerator, table: Node, count: int) -> int
 	print("SMOKE blackjack moves used: %s" % [used.keys()])
 	_check(used.has("히트") and used.has("스탠드"), "hit and stand both worked")
 	return resolved
+
+
+## Floor 5, the rest floor: walk to a booth, play all four games through the real buttons,
+## check every chip is accounted for, the bet cap holds, and busting still ends the run.
+func _play_rest_floor(game: Node) -> void:
+	game.floor_number = 5
+	game.soul_chips = 60
+	game.has_floor_position = false
+	change_scene_to_file(game.floor_scene())
+	await _seconds(1.0)
+	_check(current_scene != null and current_scene.name == "RestFloor2D", "floor 5 opens the rest floor")
+	_check(current_scene != null and current_scene.tables.size() == 4, "the rest floor has four booths")
+	_check(game.all_defeated() and not game.can_go_up(), "the rest floor's stairs are open (floor 6 is not built yet)")
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	tap.position = Vector2(236, 72) * 4.0
+	tap.global_position = tap.position
+	root.push_input(tap, true)
+	var screen: Node = await _rest_screen()
+	_check(screen != null and screen.game_id == "slots", "tapping the slot booth walks there and sits down")
+	if screen == null:
+		return
+	_check(screen._overlay.visible, "the dealer explains the slots the first time")
+	screen._close_rules()
+	for i in 8:
+		screen._plus.pressed.emit()
+	_check(screen.bet == 5, "the bet stops at the cap (%d)" % screen.bet)
+	_check(screen._cap_label.text.contains("까지"), "pressing past the cap shows the limit")
+	await _rest_rounds(screen, "spin", 4)
+	screen._leave_button.pressed.emit()
+	await _seconds(1.5)
+	_check(current_scene != null and current_scene.name == "RestFloor2D", "standing up returns to the rest floor")
+
+	game.enter_rest_game("horse", Vector2(84, 96))
+	screen = await _rest_screen()
+	screen._close_rules()
+	screen.board._lanes[3].pressed.emit()
+	_check(screen.board.selected == 3, "tapping a lane picks that steed")
+	await _rest_rounds(screen, "go", 3)
+	screen._leave_button.pressed.emit()
+	await _seconds(1.5)
+
+	game.enter_rest_game("dice", Vector2(84, 152))
+	screen = await _rest_screen()
+	screen._close_rules()
+	await _rest_rounds(screen, "small", 2)
+	await _rest_rounds(screen, "big", 2)
+	screen._leave_button.pressed.emit()
+	await _seconds(1.5)
+
+	game.enter_rest_game("scratch", Vector2(236, 152))
+	screen = await _rest_screen()
+	screen._close_rules()
+	_check(screen.board.free_available and screen.board.cost(3, "buy") == 0, "the first ticket on the floor is free")
+	var before: int = game.soul_chips
+	screen._action_buttons["buy"].pressed.emit()
+	_check(game.soul_chips == before, "the free ticket costs nothing")
+	_check(screen._leave_button.disabled, "cannot leave with a ticket in hand")
+	screen.board.scratch_cell(0)
+	await _seconds(0.3)
+	screen._action_buttons["reveal"].pressed.emit()
+	for i in 40:
+		await _seconds(0.1)
+		if screen.board.ticket.is_empty():
+			break
+	_check(screen.board.ticket.is_empty() and screen.rounds == 1, "scratching every cell settles the ticket")
+	_check(not screen.board.free_available and screen.board.cost(2, "buy") == 2, "the next ticket costs the bet")
+	screen._leave_button.pressed.emit()
+	await _seconds(1.5)
+	game.enter_rest_game("scratch", Vector2(236, 152))
+	screen = await _rest_screen()
+	_check(not screen.board.free_available, "the free ticket does not come back on the same floor")
+	screen._leave_button.pressed.emit()
+	await _seconds(1.5)
+
+	# Bust at the dice table: the run ends as anywhere else.
+	game.soul_chips = 1
+	game.enter_rest_game("dice", Vector2(84, 152))
+	screen = await _rest_screen()
+	for i in 30:
+		if game.floor_number != 5 or game.soul_chips <= 0:
+			break
+		screen.board.stacked = [2, 2, 2] as Array[int]
+		screen._on_action("small")
+		for k in 60:
+			await _seconds(0.05)
+			if not screen.board.busy:
+				break
+	await _seconds(3.0)
+	_check(game.floor_number == 1 and current_scene != null and current_scene.name == "Floor2D", "losing the last chip on the rest floor ends the run")
+
+
+## Presses one action `count` times and checks the chips moved exactly by stakes and payouts.
+func _rest_rounds(screen: Node, action: String, count: int) -> void:
+	var game: Node = root.get_node("Game")
+	var paid := [0]
+	var take := func(payout: int, _line: String) -> void: paid[0] += payout
+	screen.board.finished.connect(take)
+	var start: int = game.soul_chips
+	var spent := 0
+	var done := 0
+	for i in count:
+		if screen.board.locked() or game.soul_chips <= 0:
+			break
+		spent += screen.board.cost(screen.bet, action)
+		var before: int = screen.rounds
+		if screen._action_buttons.has(action):
+			screen._action_buttons[action].pressed.emit()
+		else:
+			screen._on_action(action)
+		for k in 160:
+			await _seconds(0.05)
+			if screen.rounds > before:
+				break
+		if screen.rounds > before:
+			done += 1
+	screen.board.finished.disconnect(take)
+	print("SMOKE rest %s: %d rounds, spent %d, paid %d, chips %d -> %d" % [action, done, spent, paid[0], start, game.soul_chips])
+	_check(done == count, "%s: played %d rounds" % [action, count])
+	_check(game.soul_chips == start - spent + paid[0], "%s: chips = start - stakes + payouts" % action)
+
+
+func _rest_screen() -> Node:
+	for i in 120:
+		await _seconds(0.05)
+		if current_scene != null and current_scene.name == "RestGames" and current_scene.get("board") != null:
+			await _seconds(0.2)
+			return current_scene
+	_check(false, "the rest game screen opened")
+	return null
 
 
 ## Waits in real time (headless frames run much faster than the game's timers).

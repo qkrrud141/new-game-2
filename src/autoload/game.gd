@@ -123,6 +123,8 @@ const FLOORS := {
 		"intro": "2층은 홀짝. 쥔 구슬이 홀인지 짝인지, 몸짓을 보고 맞혀라."},
 	3: {"area": "근위대 병영", "subtitle": "블랙잭 · 21을 넘기지 마라", "bg": "floor3_bg", "cold": false, "opponents": ["armor", "cerberus"], "blinds": [3, 6], "ante": 3,
 		"intro": "3층은 블랙잭. 엎어 둔 카드는 몸짓으로 읽어라."},
+	5: {"area": "마왕군 오락실", "subtitle": "휴식층 · 한 판 최대 5칩", "bg": "floor5_bg", "cold": false, "opponents": [], "rest": true,
+		"intro": "5층은 휴식층. 경마, 슬롯, 대소 주사위, 복권을 가볍게 한 판씩."},
 }
 const LAST_BUILT_FLOOR := 3
 
@@ -441,6 +443,8 @@ func _switch_to(path: String) -> void:
 	if _switching:
 		return
 	_switching = true
+	if path == FLOOR_SCENE:
+		path = floor_scene()
 	var tween := create_tween()
 	tween.tween_property(_fade_rect, "color:a", 1.0, FADE_TIME)
 	await tween.finished
@@ -543,3 +547,32 @@ func _add_keys(action: String, keys: Array) -> void:
 		var event := InputEventKey.new()
 		event.physical_keycode = key
 		InputMap.action_add_event(action, event)
+
+
+# ---------------------------------------------------------------- rest floor (floor 5)
+
+## Floors that use their own 2D scene instead of FLOOR_SCENE.
+const FLOOR_SCENES := {5: RestFloor.FLOOR_SCENE}
+
+
+func floor_scene() -> String:
+	return FLOOR_SCENES.get(floor_number, FLOOR_SCENE)
+
+
+func is_rest_floor() -> bool:
+	return bool(floor_data().get("rest", false))
+
+
+## From a rest-floor booth into its mini game. current_opponent_id holds the game id.
+func enter_rest_game(game_id: String, from_position: Vector2) -> void:
+	current_opponent_id = game_id
+	player_floor_position = from_position
+	has_floor_position = true
+	_switch_to(RestFloor.SCENE)
+
+
+func leave_rest_game(message: String) -> void:
+	note_chips()
+	save_meta()
+	last_message = message
+	_switch_to(FLOOR_SCENE)
