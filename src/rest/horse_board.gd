@@ -6,7 +6,8 @@ const TRACK_Z := -0.42
 const LANE_GAP := 0.2
 const GATE_X := -0.82
 const FINISH_X := 0.78
-const STEP_TIME := 0.07
+## Seconds from the gate to the winner crossing the line.
+const WINNER_TIME := 10.0
 const STEED_COLORS := [
 	[Color("2a2530"), Color("ff8a2a")],
 	[Color("5b6474"), Color("3aa0ff")],
@@ -26,6 +27,8 @@ var _manes: Array = []
 var _marker: MeshInstance3D
 var _tracks: Array = []
 var _race_time := -1.0
+var _step_time := 0.1
+var _cam_focus := 0.0
 var _time := 0.0
 var _bet := 0
 
@@ -214,6 +217,10 @@ func act(bet: int, _action: String) -> void:
 	winner = order[0]
 	_tracks = HorseRace.tracks(order, rng)
 	_place_at_gate()
+	var win_step := HorseRace.crossing_step(_tracks[winner])
+	_step_time = WINNER_TIME / float(maxi(1, win_step))
+	_cam_focus = GATE_X + 0.25
+	_camera_follow(1.0)
 	sound.emit("deal")
 	_race_time = 0.0
 
@@ -231,21 +238,48 @@ func _process(delta: float) -> void:
 	if _race_time < 0.0:
 		return
 	_race_time += delta
-	var at := _race_time / STEP_TIME
+	_apply_race_pose()
+	_camera_follow(delta)
+	if _tracks.is_empty():
+		return
+	var at := _race_time / _step_time
+	var win_step := HorseRace.crossing_step(_tracks[winner])
+	if at >= win_step:
+		_race_time = -1.0
+		_finish()
+
+
+func _apply_race_pose() -> void:
+	var at := _race_time / _step_time
 	var k := int(at)
 	var last := HorseRace.STEPS
 	for i in _steeds.size():
 		var line: PackedFloat32Array = _tracks[i]
-		var p: float = line[last] if k >= last else lerpf(line[k], line[k + 1], at - k)
+		var p: float = line[last] if k >= last else lerpf(line[k], line[mini(k + 1, last)], at - k)
 		_steeds[i].position.x = _nose_x(p)
 		var gallop := _race_time * 22.0 + i * 1.7
 		_steeds[i].position.y = TABLE_Y + 0.012 + absf(sin(gallop)) * 0.012
 		for j in 4:
 			_legs[i][j].rotation.z = sin(gallop + (0.0 if j % 2 == 0 else PI)) * 0.6
 	_place_marker()
-	if k >= last:
-		_race_time = -1.0
-		_finish()
+
+
+## Follows the pack, biased toward the leader, and settles on the finish as they arrive.
+func _camera_follow(delta: float) -> void:
+	if _steeds.is_empty():
+		return
+	var pack := 0.0
+	var lead := GATE_X
+	for steed in _steeds:
+		pack += steed.position.x
+		lead = maxf(lead, steed.position.x)
+	pack /= float(_steeds.size())
+	var target := lerpf(pack, lead, 0.55)
+	var t := 1.0 if delta >= 1.0 else (1.0 - exp(-delta * 2.6))
+	_cam_focus = lerpf(_cam_focus, target, t)
+	var at := Vector3(_cam_focus - 0.05, 1.58, 0.98)
+	var look := Vector3(_cam_focus + 0.2, 0.78, TRACK_Z)
+	world.set_camera(at, look)
 
 
 func _finish() -> void:
@@ -266,14 +300,28 @@ func _finish() -> void:
 	actions_changed.emit()
 
 
-## Mock-up helper: freeze the race part-way (0..1 of its length) so a screenshot shows it running.
+## Mock-up helper: freeze the race part-way (0..1 of the run to the winner) so a screenshot shows it running.
 func freeze_at(fraction: float) -> void:
-	if _race_time < 0.0:
+	if _race_time < 0.0 or _tracks.is_empty():
 		return
-	_race_time = fraction * HorseRace.STEPS * STEP_TIME
-	_process(0.0)
+	var win_step := HorseRace.crossing_step(_tracks[winner])
+	_race_time = fraction * win_step * _step_time
+	_apply_race_pose()
+	_camera_follow(1.0)
 	set_process(false)
 
 
 func unfreeze() -> void:
 	set_process(true)
+
+
+## Smoke-test helper: jump to the winner crossing so the wait is not 10 s per round.
+func skip_to_finish() -> void:
+	if _race_time < 0.0 or _tracks.is_empty():
+		return
+	var win_step := HorseRace.crossing_step(_tracks[winner])
+	_race_time = win_step * _step_time
+	_apply_race_pose()
+	_camera_follow(1.0)
+	_race_time = -1.0
+	_finish()

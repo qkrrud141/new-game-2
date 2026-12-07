@@ -375,6 +375,10 @@ func _rest_rounds(screen: Node, action: String, count: int) -> void:
 			screen._action_buttons[action].pressed.emit()
 		else:
 			screen._on_action(action)
+		# A live race is about 10 s; jump to the finish so smoke still checks the flow.
+		if screen.board.has_method("skip_to_finish"):
+			await _seconds(0.05)
+			screen.board.skip_to_finish()
 		for k in 160:
 			await _seconds(0.05)
 			if screen.rounds > before:
