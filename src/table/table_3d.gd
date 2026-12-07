@@ -15,6 +15,7 @@ extends Node3D
 enum Phase { TUTORIAL, DEALING, BET, SHOWDOWN, RESULT }
 
 const GAME_ID := "holdem"
+const SPEECH_SECONDS := 3.0
 const IMP_WHISPERS := {
 	OpponentAI.Plan.STRONG: "킥킥… 저 녀석 패가 진짜 강해. 조심해.",
 	OpponentAI.Plan.MEDIUM: "킥킥… 그럭저럭인 패야. 크게 걸 정도는 아니래.",
@@ -131,7 +132,7 @@ const TUTORIAL_PAGES := [
 	["어서 오세요, 도전자", "이 성에서는 칼 대신 칩으로 싸웁니다.\n오른쪽 위 '내 영혼 칩'이 당신의 목숨이에요. 0이 되면 끝입니다.\n상대의 칩을 모두 따면 그 몬스터는 당신 편이 됩니다."],
 	["텍사스 홀덤", "각자 카드 2장을 받습니다. 이건 나만 봅니다.\n테이블 가운데에 제가 공용 카드 5장을 차례로 깝니다. 둘 다 같이 쓰는 카드예요.\n결판 때 내 2장과 공용 5장, 모두 7장 중 가장 좋은 5장으로 겨룹니다."],
 	["족보", HAND_RANKS_TEXT],
-	["한 판의 순서", "① 블라인드: 딜러 버튼(D)을 가진 쪽이 1칩, 상대가 2칩을 먼저 겁니다. 버튼은 매 판 넘어갑니다\n② 카드 2장 → 프리플랍 베팅 (버튼이 먼저)\n③ 플랍: 공용 카드 3장 → 베팅\n④ 턴: 1장 더 → 베팅\n⑤ 리버: 마지막 1장 → 베팅\n⑥ 결판. 중간에 누가 포기하면 거기서 끝"],
+	["한 판의 순서", "① 블라인드: 한쪽이 1칩, 다른 쪽이 2칩을 먼저 겁니다. 매 판 서로 바뀝니다\n② 카드 2장 → 프리플랍 베팅 (1칩 낸 쪽이 먼저)\n③ 플랍: 공용 카드 3장 → 베팅\n④ 턴: 1장 더 → 베팅\n⑤ 리버: 마지막 1장 → 베팅\n⑥ 결판. 중간에 누가 포기하면 거기서 끝"],
 	["베팅 버튼", "체크: 칩을 더 걸지 않고 넘기기\n콜: 상대가 올린 만큼 따라가기\n레이즈: 판돈 올리기. 상대는 따라오거나 포기해야 합니다\n폴드: 이번 판 포기. 이미 건 칩만 잃습니다\n올인: 가진 칩 전부. 그러면 남은 공용 카드를 제가 한 번에 깝니다\n\n약한 패라도 크게 올리면 상대가 겁먹고 포기할 수 있어요. 그게 허세입니다."],
 	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 몸으로 티를 냅니다. 손, 고개, 어깨를 잘 지켜보세요.\n결판이 나면 그 행동이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요. 행운을 빕니다."],
 ]
@@ -222,10 +223,13 @@ var _mood_label: Label
 var _speech_label: Label
 var _dealer_label: Label
 var _hand_label: Label
+## Speech boxes show only while someone talks, then fade after SPEECH_SECONDS.
+var _dealer_box: PanelContainer
+var _speech_box: PanelContainer
+var _speech_fades := {}
 var _my_chips_label: Label
 var _pot_label: Label
 var _turn_label: Label
-var _button_tag: Label
 var _notebook_panel: PanelContainer
 var _notebook_label: Label
 var _notebook_button: Button
@@ -323,8 +327,7 @@ func _start_hand() -> void:
 	_camera_reset()
 	var small_name := _seat_name(button)
 	var big_name := _seat_name(1 - button)
-	_deal_say("버튼은 %s. 블라인드 %s %d, %s %d. 카드 나갑니다." % [small_name, small_name, small_blind, big_name, big_blind])
-	_move_button_disc()
+	_deal_say("블라인드 %s %d, %s %d. 카드 나갑니다." % [small_name, small_blind, big_name, big_blind])
 	_toss_chip(0)
 	_toss_chip(1)
 	_deal_hole_cards()
@@ -1226,10 +1229,6 @@ func _reveal_opponent_cards() -> void:
 		await get_tree().create_timer(0.35).timeout
 
 
-func _move_button_disc() -> void:
-	_button_tag.text = "딜러 버튼: 나" if button == 0 else "딜러 버튼: %s" % opp["name"]
-
-
 # ---------------------------------------------------------------- monster and dealer acting
 
 ## Each monster's portrait set has a "tap" frame for its habit; 3D models act it out (TELL_POSES).
@@ -1490,7 +1489,23 @@ func _announce_last() -> void:
 func _deal_say(text: String) -> void:
 	if _dealer_label:
 		_dealer_label.text = "딜러: " + text
-		_flash(_dealer_label)
+		_pop_speech(_dealer_box)
+
+
+## Shows a speech box, then fades it out SPEECH_SECONDS later (a new line restarts the clock).
+func _pop_speech(box: Control) -> void:
+	if not box:
+		return
+	var running: Tween = _speech_fades.get(box)
+	if running and running.is_valid():
+		running.kill()
+	box.visible = true
+	box.modulate.a = 1.0
+	var fade := create_tween()
+	fade.tween_interval(SPEECH_SECONDS)
+	fade.tween_property(box, "modulate:a", 0.0, 0.3)
+	fade.tween_callback(func() -> void: box.visible = false)
+	_speech_fades[box] = fade
 
 
 # ---------------------------------------------------------------- UI
@@ -1500,7 +1515,7 @@ func _build_ui() -> void:
 		_card_textures.append(load(TABLE_ART + "cards/card_%02d.png" % card))
 	_card_back = load(TABLE_ART + "cards/card_back.png")
 	for key in ["panel", "panel_dark", "bubble"]:
-		_skin[key] = _stylebox(key, 14)
+		_skin[key] = _stylebox(key, 9)
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -1516,7 +1531,7 @@ func _build_ui() -> void:
 
 	# Top left: where we are. Top right: rules and notebook.
 	var tag := _panel(_ui, "panel_dark", Vector2(16, 12))
-	var tag_label := _label(tag, 17, COLOR_BRASS)
+	var tag_label := _label(tag, 15, COLOR_BRASS)
 	tag_label.text = "마왕성 %d층 · 텍사스 홀덤 · 블라인드 %d/%d" % [Game.floor_number, small_blind, big_blind]
 	_rules_button = _button(_ui, "족보·규칙", "dark", _on_rules_pressed, Vector2(130, 48))
 	_rules_button.position = Vector2(1000, 12)
@@ -1529,30 +1544,39 @@ func _build_ui() -> void:
 	_notebook_button.position = Vector2(1138, 12)
 	_build_companion_bar()
 
-	# Opponent: name plate, speech bubble and the habit on show, to the right of the monster.
-	var plate := _panel(_ui, "panel", Vector2(812, 78))
-	plate.custom_minimum_size = Vector2(300, 0)
-	var plate_box := _vbox(plate, 2)
-	var name_label := _label(plate_box, 21, COLOR_GOLD)
-	name_label.text = "%s · %s" % [opp["name"], ai.profile()["label"]]
-	_opp_plate_label = _label(plate_box, 16, COLOR_TEXT)
+	# Opponent: name, chips and mood float above the monster's head, no box.
+	var plate_box := _vbox(_ui, 0)
+	plate_box.position = Vector2(390, 6)
+	plate_box.custom_minimum_size = Vector2(500, 0)
+	plate_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var name_label := _label(plate_box, 26, COLOR_GOLD)
+	name_label.text = opp["name"]
+	_opp_plate_label = _label(plate_box, 17, COLOR_TEXT)
 	_mood_label = _label(plate_box, 15, COLOR_MUTED)
+	for floating in [name_label, _opp_plate_label, _mood_label]:
+		floating.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		floating.add_theme_color_override("font_outline_color", Color(0.06, 0.03, 0.06))
+		floating.add_theme_constant_override("outline_size", 8)
 	var bubble := PanelContainer.new()
+	_speech_box = bubble
+	bubble.visible = false
 	bubble.add_theme_stylebox_override("panel", _skin["bubble"])
 	bubble.position = Vector2(812, 196)
-	bubble.custom_minimum_size = Vector2(400, 0)
+	bubble.custom_minimum_size = Vector2(300, 0)
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(bubble)
-	_speech_label = _label(bubble, 18, Color("231a24"))
+	_speech_label = _label(bubble, 16, Color("231a24"))
 	_speech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_speech_label.custom_minimum_size = Vector2(368, 0)
+	_speech_label.custom_minimum_size = Vector2(282, 0)
 
 	# The dealer's calls, in a box under the dealer on the left.
 	var dealer_box := _panel(_ui, "panel_dark", Vector2(16, 334))
-	dealer_box.custom_minimum_size = Vector2(340, 0)
-	_dealer_label = _label(dealer_box, 17, COLOR_DEALER)
+	_dealer_box = dealer_box
+	dealer_box.visible = false
+	dealer_box.custom_minimum_size = Vector2(270, 0)
+	_dealer_label = _label(dealer_box, 15, COLOR_DEALER)
 	_dealer_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dealer_label.custom_minimum_size = Vector2(312, 0)
+	_dealer_label.custom_minimum_size = Vector2(252, 0)
 
 	# Board: five slots that stay visible while empty, pot under it.
 	var slots := Control.new()
@@ -1579,14 +1603,10 @@ func _build_ui() -> void:
 	_pot_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 	# Player corner: hand strength and chips above the two hole cards.
-	var me := _panel(_ui, "panel_dark", Vector2(16, 446))
-	me.custom_minimum_size = Vector2(340, 0)
-	var me_box := _vbox(me, 2)
-	_hand_label = _label(me_box, 18, COLOR_GOLD)
-	_my_chips_label = _label(me_box, 16, COLOR_TEXT)
-	_button_tag = _label(me_box, 14, COLOR_MUTED)
-
-	# Dealer's whisper for beginners.
+	var me := _panel(_ui, "panel_dark", Vector2(16, 486))
+	var me_box := _vbox(me, 0)
+	_hand_label = _label(me_box, 16, COLOR_GOLD)
+	_my_chips_label = _label(me_box, 14, COLOR_TEXT)
 
 	# Actions, bottom right: turn line, raise stepper, four big buttons.
 	_turn_label = _label(_ui, 19, COLOR_TEXT)
@@ -1896,7 +1916,7 @@ func _update_ui() -> void:
 	var shown := _shown_stacks()
 	_pot_label.text = "판돈 %d" % pot if pot > 0 else ""
 	_my_chips_label.text = "내 영혼 칩 %d   ·   %s" % [shown[0], Game.reputation_text()]
-	_opp_plate_label.text = "상대 칩 %d" % shown[1]
+	_opp_plate_label.text = "%s · 칩 %d" % [ai.profile()["label"], shown[1]]
 	if player_hole.size() == 2:
 		_hand_label.text = "지금: %s" % Holdem.hand_name(player_hole, board)
 	else:
@@ -1976,6 +1996,7 @@ func _show_banner(text: String, color: Color) -> void:
 
 func _say(text: String) -> void:
 	_speech_label.text = "“%s”" % text
+	_pop_speech(_speech_box)
 
 
 func _flash(node: CanvasItem) -> void:
