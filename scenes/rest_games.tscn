@@ -2,10 +2,5 @@
 
 [ext_resource type="Script" path="res://src/rest/rest_games.gd" id="1_rest_games"]
 
-[node name="RestGames" type="Control"]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+[node name="RestGames" type="Node3D"]
 script = ExtResource("1_rest_games")

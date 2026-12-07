@@ -1,7 +1,7 @@
-extends Control
-## Floor 5 mini-game screen. Game.current_opponent_id says which booth the player sat at
-## ("horse", "slots", "dice", "scratch"). This screen owns the soul chips and the bet (1..cap);
-## the board in the middle (src/rest/*_board.gd) plays the game.
+extends Node3D
+## Floor 5 mini-game screen, a 3D table scene like floors 1-3 (room from RestWorld). Game.current_opponent_id says which booth the player sat at
+## ("horse", "slots", "dice", "scratch"). This screen owns the soul chips, the bet (1..cap) and
+## the UI overlay; the board (src/rest/*_board.gd) builds and plays its game in the room.
 
 const BOARDS := {
 	"horse": preload("res://src/rest/horse_board.gd"),
@@ -9,7 +9,6 @@ const BOARDS := {
 	"dice": preload("res://src/rest/dice_board.gd"),
 	"scratch": preload("res://src/rest/scratch_board.gd"),
 }
-const BOARD_AT := Vector2(140, 84)
 const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
 const SFX := {
 	"deal": preload("res://assets/sfx/deal.wav"),
@@ -22,7 +21,8 @@ const SFX := {
 }
 
 var game_id := "horse"
-var board: Control
+var board: Node
+var world := RestWorld.new()
 var bet := 1
 var rng := RandomNumberGenerator.new()
 ## Chips won or lost since sitting down (for the message back on the floor).
@@ -45,31 +45,45 @@ var _overlay: Control
 var _overlay_title: Label
 var _overlay_text: Label
 var _sfx: AudioStreamPlayer
+var _ui: Control
 var _ending := false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	var theme_res := Theme.new()
-	theme_res.default_font = UI_FONT
-	theme_res.default_font_size = 18
-	theme = theme_res
 	rng.randomize()
 	game_id = Game.current_opponent_id if BOARDS.has(Game.current_opponent_id) else "horse"
 	bet = RestFloor.clamp_bet(1, Game.soul_chips)
 	_sfx = AudioStreamPlayer.new()
 	add_child(_sfx)
+	world.build(self)
 
-	var backdrop := RestUI.picture(self, RestUI.tex("backdrop"), Vector2.ZERO, Vector2(1280, 720))
-	backdrop.modulate = Color(0.78, 0.74, 0.8)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_ui = Control.new()
+	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var theme_res := Theme.new()
+	theme_res.default_font = UI_FONT
+	theme_res.default_font_size = 18
+	_ui.theme = theme_res
+	layer.add_child(_ui)
 	_build_top()
+	var board_ui := Control.new()
+	board_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	board_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(board_ui)
+
 	board = BOARDS[game_id].new()
 	board.rng = rng
-	board.position = BOARD_AT
-	add_child(board)
+	board.world = world
+	board.ui = board_ui
 	if game_id == "scratch":
 		board.free_available = not Game.has_meta(_free_key())
+	add_child(board)
+	var pose: Array = board.camera_pose()
+	world.set_camera(pose[0], pose[1])
+	world.set_lamp(board.lamp_at())
 	board.finished.connect(_on_finished)
 	board.actions_changed.connect(_refresh)
 	board.sound.connect(_play)
@@ -84,6 +98,10 @@ func _ready() -> void:
 		_show_rules()
 
 
+func _process(delta: float) -> void:
+	world.animate(delta)
+
+
 func _free_key() -> String:
 	return RestFloor.free_ticket_key(Game.runs, Game.floor_number)
 
@@ -95,28 +113,28 @@ func _build_top() -> void:
 	tag.add_theme_stylebox_override("panel", RestUI.skin("panel_dark"))
 	tag.position = Vector2(16, 12)
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(tag)
+	_ui.add_child(tag)
 	RestUI.label(tag, 15, RestUI.COLOR_BRASS, "마왕성 %d층 · %s" % [Game.floor_number, Game.floor_data().get("area", "휴식층")])
-	var title := RestUI.outlined(RestUI.label(self, 30, RestUI.COLOR_GOLD, RestFloor.GAME_NAMES[game_id]))
+	var title := RestUI.outlined(RestUI.label(_ui, 30, RestUI.COLOR_GOLD, RestFloor.GAME_NAMES[game_id]))
 	title.position = Vector2(390, 14)
 	title.size = Vector2(500, 44)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var music := RestUI.button(self, Game.music_button_text(), "dark", Vector2(130, 48))
+	var music := RestUI.button(_ui, Game.music_button_text(), "dark", Vector2(130, 48))
 	music.position = Vector2(1000, 12)
 	music.pressed.connect(func() -> void:
 		Game.toggle_music()
 		music.text = Game.music_button_text())
-	var rules := RestUI.button(self, "규칙", "dark", Vector2(110, 48))
+	var rules := RestUI.button(_ui, "규칙", "dark", Vector2(110, 48))
 	rules.position = Vector2(1146, 12)
 	rules.pressed.connect(_show_rules)
 
 
 func _build_result() -> void:
-	_result_label = RestUI.outlined(RestUI.label(self, 38, RestUI.COLOR_GOLD, ""), 10)
+	_result_label = RestUI.outlined(RestUI.label(_ui, 38, RestUI.COLOR_GOLD, ""), 10)
 	_result_label.position = Vector2(340, 526)
 	_result_label.size = Vector2(600, 50)
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_line = RestUI.outlined(RestUI.label(self, 18, RestUI.COLOR_TEXT, ""), 6)
+	_result_line = RestUI.outlined(RestUI.label(_ui, 18, RestUI.COLOR_TEXT, ""), 6)
 	_result_line.position = Vector2(340, 574)
 	_result_line.size = Vector2(600, 28)
 	_result_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -129,7 +147,7 @@ func _build_bottom() -> void:
 	chips_panel.position = Vector2(16, 622)
 	chips_panel.custom_minimum_size = Vector2(250, 0)
 	chips_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(chips_panel)
+	_ui.add_child(chips_panel)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -144,20 +162,20 @@ func _build_bottom() -> void:
 	_chips_label = RestUI.label(row, 22, RestUI.COLOR_TEXT, "")
 
 	# Centre: the bet, stepped 1..cap.
-	_minus = RestUI.button(self, "-", "dark", Vector2(60, 60))
+	_minus = RestUI.button(_ui, "-", "dark", Vector2(60, 60))
 	_minus.position = Vector2(478, 616)
 	_minus.add_theme_font_size_override("font_size", 28)
 	_minus.pressed.connect(_step_bet.bind(-1))
-	_bet_label = RestUI.outlined(RestUI.label(self, 26, RestUI.COLOR_GOLD, ""), 6)
+	_bet_label = RestUI.outlined(RestUI.label(_ui, 26, RestUI.COLOR_GOLD, ""), 6)
 	_bet_label.position = Vector2(540, 618)
 	_bet_label.size = Vector2(200, 40)
 	_bet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_bet_label.pivot_offset = Vector2(100, 20)
-	_plus = RestUI.button(self, "+", "dark", Vector2(60, 60))
+	_plus = RestUI.button(_ui, "+", "dark", Vector2(60, 60))
 	_plus.position = Vector2(742, 616)
 	_plus.add_theme_font_size_override("font_size", 28)
 	_plus.pressed.connect(_step_bet.bind(1))
-	_cap_label = RestUI.outlined(RestUI.label(self, 15, RestUI.COLOR_MUTED, "한 판 최대 %d칩" % RestFloor.BET_CAP), 5)
+	_cap_label = RestUI.outlined(RestUI.label(_ui, 15, RestUI.COLOR_MUTED, "한 판 최대 %d칩" % RestFloor.BET_CAP), 5)
 	_cap_label.position = Vector2(540, 656)
 	_cap_label.size = Vector2(200, 24)
 	_cap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -168,7 +186,7 @@ func _build_bottom() -> void:
 	_actions_box.alignment = BoxContainer.ALIGNMENT_END
 	_actions_box.position = Vector2(830, 614)
 	_actions_box.size = Vector2(434, 66)
-	add_child(_actions_box)
+	_ui.add_child(_actions_box)
 	_leave_button = RestUI.button(_actions_box, "일어나기", "dark", Vector2(124, 64))
 	_leave_button.pressed.connect(_leave)
 
@@ -178,7 +196,7 @@ func _build_overlay() -> void:
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_overlay.visible = false
-	add_child(_overlay)
+	_ui.add_child(_overlay)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
