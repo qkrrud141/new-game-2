@@ -2099,6 +2099,8 @@ func _update_notebook() -> void:
 func _toggle_notebook() -> void:
 	_play("tick")
 	_notebook_panel.visible = not _notebook_panel.visible
+	# Draw over emotes and bubbles that were added to the UI later.
+	_notebook_panel.move_to_front()
 
 
 func _show_result(text: String, can_continue: bool) -> void:
