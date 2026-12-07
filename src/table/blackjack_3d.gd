@@ -589,10 +589,12 @@ func _show_result(text: String, can_continue: bool) -> void:
 		if monster_doubled:
 			hidden.append(monster_cards.size() - 1)
 	_fill_hand(_result_theirs, monster_cards, hidden, size)
+	_fit_result_panel()
 
 
 func _fill_hand(row: HBoxContainer, cards: Array[int], face_down: Array, size: Vector2) -> void:
 	for child in row.get_children():
+		row.remove_child(child)
 		child.queue_free()
 	for i in cards.size():
 		var rect := _make_card_rect(size)

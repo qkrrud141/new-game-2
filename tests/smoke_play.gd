@@ -55,6 +55,7 @@ func _initialize() -> void:
 	_check(hands >= 1, "at least one hand resolved")
 
 	var table: Node = current_scene
+	await _check_result_fits(table)
 	table._leave_button.pressed.emit()
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Floor2D", "returned to 2D floor")
@@ -152,6 +153,7 @@ func _initialize() -> void:
 	var bj_hands := await _play_blackjack(rng, blackjack, 6)
 	_check(bj_hands >= 3, "played several blackjack hands (%d)" % bj_hands)
 	_check(blackjack.player_stack + blackjack.opp_stack == chips, "blackjack only moves chips between the two")
+	await _check_result_fits(blackjack)
 	if blackjack._leave_button.visible:
 		blackjack._leave_button.pressed.emit()
 	await _seconds(1.5)
@@ -219,6 +221,21 @@ func _play_blackjack(rng: RandomNumberGenerator, table: Node, count: int) -> int
 	print("SMOKE blackjack moves used: %s" % [used.keys()])
 	_check(used.has("히트") and used.has("스탠드"), "hit and stand both worked")
 	return resolved
+
+
+## The result card (and its buttons) stays on screen however much text it has.
+func _check_result_fits(table: Node) -> void:
+	var view: Rect2 = table._ui.get_global_rect()
+	for lines in [2, 10, 30]:
+		var text := ""
+		for i in lines:
+			text += "결과 줄 %d: 고블린 계산원의 칩을 모두 땄다! 현상금 +8 · 악명 +3\n" % (i + 1)
+		table._show_result(text.strip_edges(), true)
+		await _frames(3)
+		var panel: Rect2 = table._result_panel.get_global_rect()
+		_check(view.encloses(panel), "a %d-line result card fits the screen (%s in %s)" % [lines, panel, view])
+		_check(view.encloses(table._next_button.get_global_rect()) and view.encloses(table._leave_button.get_global_rect()),
+			"its buttons stay on screen with %d lines" % lines)
 
 
 ## Waits in real time (headless frames run much faster than the game's timers).
