@@ -37,6 +37,8 @@ func _initialize() -> void:
 		"test_floor2_habits_flip_the_lesson",
 		"test_growth_companions_and_stakes",
 		"test_growth_infamy_upgrades",
+		"test_odd_even_tells_and_reads",
+		"test_odd_even_floor_setup",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -533,4 +535,75 @@ func test_growth_infamy_upgrades() -> bool:
 	game.upgrades = {}
 	game.infamy = 0
 	game.game_over()
+	return true
+
+
+func test_odd_even_tells_and_reads() -> bool:
+	check_eq(OddEven.parity_of(3), OddEven.ODD, "3 is odd")
+	check_eq(OddEven.parity_of(4), OddEven.EVEN, "4 is even")
+	check_eq(OddEven.parity_name(OddEven.ODD), "홀", "odd is 홀")
+	# The mimic's lid gives away odd; the imp's giggle gives away even.
+	var mimic := OddEven.new(OpponentAI.new(OpponentAI.Personality.MIMIC, "m", 5), 11)
+	var imp := OddEven.new(OpponentAI.new(OpponentAI.Personality.IMP, "i", 6), 12)
+	var lid_odd := 0
+	var lid_even := 0
+	var giggle_even := 0
+	var giggle_odd := 0
+	for i in 1000:
+		if mimic.tell_for(OddEven.ODD) == "lid":
+			lid_odd += 1
+		if mimic.tell_for(OddEven.EVEN) == "lid":
+			lid_even += 1
+		if imp.tell_for(OddEven.EVEN) == "giggle":
+			giggle_even += 1
+		if imp.tell_for(OddEven.ODD) == "giggle":
+			giggle_odd += 1
+	check(lid_odd > 650 and lid_even < 250, "mimic's lid means odd (%d vs %d)" % [lid_odd, lid_even])
+	check(giggle_even > 650 and giggle_odd < 250, "imp's giggle means even (%d vs %d)" % [giggle_even, giggle_odd])
+	# Hidden counts are 1..5 and match the parity the monster chose.
+	for i in 200:
+		var count := mimic.monster_hide()
+		check(count >= 1 and count <= 5 and OddEven.parity_of(count) == mimic.monster_history.back(), "hidden count %d fits its parity" % count)
+	# A player who always hides odd gets read.
+	var reader := OddEven.new(OpponentAI.new(OpponentAI.Personality.MIMIC, "m", 7), 13)
+	for i in 8:
+		reader.remember_player(OddEven.ODD)
+	var read := reader.read_player()
+	check_eq(read["parity"], OddEven.ODD, "the monster reads a player who always hides odd")
+	check(read["confidence"] > 0.5, "and is confident about it (%.2f)" % read["confidence"])
+	# A player who always switches gets read too.
+	var switcher := OddEven.new(OpponentAI.new(OpponentAI.Personality.IMP, "i", 8), 14)
+	for i in 9:
+		switcher.remember_player(i % 2)
+	check_eq(switcher.read_player()["parity"], OddEven.ODD, "after ...0,1,0 the switcher is expected to switch to odd")
+	# With no history the read is a coin flip with no confidence.
+	var fresh := OddEven.new(OpponentAI.new(OpponentAI.Personality.IMP, "i", 9), 15)
+	check(is_equal_approx(fresh.read_player()["confidence"], 0.0), "no read without history")
+	# Bets stay in range; the bold imp bets bigger than the careful mimic on average.
+	var mimic_total := 0
+	var imp_total := 0
+	for i in 400:
+		var a := mimic.monster_bet(0.2, 2, 10)
+		var b := imp.monster_bet(0.2, 2, 10)
+		check(a >= 2 and a <= 10 and b >= 2 and b <= 10, "bets within 2..10")
+		mimic_total += a
+		imp_total += b
+	check(imp_total > mimic_total, "the imp bets bigger than the mimic (%d vs %d)" % [imp_total, mimic_total])
+	return true
+
+
+func test_odd_even_floor_setup() -> bool:
+	var game: Node = root.get_node("Game")
+	check_eq(game.floor_game(1), "holdem", "floor 1 plays hold'em")
+	check_eq(game.floor_game(2), "oddeven", "floor 2 plays odd-even")
+	check_eq(game.floor_game(3), "blackjack", "floor 3 plays blackjack")
+	check_eq(game.floor_game(4), "liar", "floor 4 plays liar's dice")
+	check_eq(game.floor_game(5), "rest", "floor 5 is the rest floor")
+	check_eq(game.floor_game(10), "holdem", "the floor 10 boss plays poker")
+	check(game.GAME_SCENES.has("oddeven"), "odd-even has a table scene")
+	var notebook := TellNotebook.new()
+	notebook.record_parity("mimic", "lid", OddEven.ODD)
+	notebook.record_parity("mimic", "lid", OddEven.ODD)
+	notebook.record_parity("mimic", "lid", OddEven.EVEN)
+	check_eq(notebook.summary("mimic"), ["뚜껑 덜컥 3번 → 홀 2 · 짝 1"], "the notebook writes odd and even counts")
 	return true

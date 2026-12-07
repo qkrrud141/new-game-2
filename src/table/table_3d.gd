@@ -224,6 +224,10 @@ var _mood_label: Label
 var _speech_label: Label
 var _dealer_label: Label
 var _hand_label: Label
+## Hold'em-only UI that other games hide.
+var _slots: Control
+var _action_row: HBoxContainer
+var _hands_row: HBoxContainer
 ## Speech boxes show only while someone talks, then fade after SPEECH_SECONDS.
 var _dealer_box: PanelContainer
 var _speech_box: PanelContainer
@@ -289,7 +293,7 @@ func _ready() -> void:
 	Game.set_tension(0.0)
 	_update_notebook()
 	_update_ui()
-	if not Game.tutorial_done.get(GAME_ID, false):
+	if not Game.tutorial_done.get(_game_id(), false):
 		_show_tutorial()
 	else:
 		_start_hand()
@@ -490,7 +494,7 @@ func _resolve() -> void:
 		Game.add_infamy(1)
 		lines.append("악명 +1")
 	Game.soul_chips = player_stack
-	Game.count_hand(GAME_ID)
+	Game.count_hand(_game_id())
 	phase = Phase.RESULT
 	_update_ui()
 
@@ -609,6 +613,34 @@ func _update_tilt(winner: int, pot: int) -> String:
 	return ""
 
 
+# ---------------------------------------------------------------- hooks for other games
+# Games that share this table (odd-even, blackjack, ...) extend this script and override these.
+
+func _game_id() -> String:
+	return GAME_ID
+
+
+func _game_title() -> String:
+	return "텍사스 홀덤 · 블라인드 %d/%d" % [small_blind, big_blind]
+
+
+func _tutorial_pages() -> Array:
+	return TUTORIAL_PAGES
+
+
+func _rules_title() -> String:
+	return "족보와 규칙"
+
+
+func _rules_text() -> String:
+	return HAND_RANKS_TEXT + "\n\n" + TUTORIAL_PAGES[3][1]
+
+
+## Chips in the middle of the table right now.
+func _pot_amount() -> int:
+	return betting.pot() if betting and phase != Phase.RESULT else 0
+
+
 func _show_tutorial() -> void:
 	phase = Phase.TUTORIAL
 	_tutorial_page = 0
@@ -620,11 +652,12 @@ func _show_tutorial() -> void:
 
 
 func _render_tutorial_page() -> void:
-	var page: Array = TUTORIAL_PAGES[_tutorial_page]
-	_overlay_title.text = "딜러의 설명 %d/%d · %s" % [_tutorial_page + 1, TUTORIAL_PAGES.size(), page[0]]
+	var pages := _tutorial_pages()
+	var page: Array = pages[_tutorial_page]
+	_overlay_title.text = "딜러의 설명 %d/%d · %s" % [_tutorial_page + 1, pages.size(), page[0]]
 	_overlay_body.text = page[1]
-	_overlay_next.text = "시작하기" if _tutorial_page == TUTORIAL_PAGES.size() - 1 else "다음"
-	_overlay_skip.visible = _tutorial_page < TUTORIAL_PAGES.size() - 1
+	_overlay_next.text = "시작하기" if _tutorial_page == pages.size() - 1 else "다음"
+	_overlay_skip.visible = _tutorial_page < pages.size() - 1
 
 
 func _on_overlay_next() -> void:
@@ -632,7 +665,7 @@ func _on_overlay_next() -> void:
 	if _rules_only:
 		_overlay.visible = false
 		return
-	if _tutorial_page < TUTORIAL_PAGES.size() - 1:
+	if _tutorial_page < _tutorial_pages().size() - 1:
 		_tutorial_page += 1
 		_render_tutorial_page()
 	else:
@@ -641,7 +674,7 @@ func _on_overlay_next() -> void:
 
 func _finish_tutorial() -> void:
 	_overlay.visible = false
-	Game.tutorial_done[GAME_ID] = true
+	Game.tutorial_done[_game_id()] = true
 	_start_hand()
 
 
@@ -650,8 +683,8 @@ func _on_rules_pressed() -> void:
 	if phase == Phase.TUTORIAL:
 		return
 	_rules_only = true
-	_overlay_title.text = "족보와 규칙"
-	_overlay_body.text = HAND_RANKS_TEXT + "\n\n" + TUTORIAL_PAGES[3][1]
+	_overlay_title.text = _rules_title()
+	_overlay_body.text = _rules_text()
 	_overlay_next.text = "닫기"
 	_overlay_skip.visible = false
 	_overlay.visible = true
@@ -1379,7 +1412,7 @@ func _camera_shake() -> void:
 
 
 func _update_pot_visual() -> void:
-	var pot := betting.pot() if betting and phase != Phase.RESULT else 0
+	var pot := _pot_amount()
 	_set_pile(_pot_mesh, pot, Vector2(_pot_x, _pot_z), CHIP_POT)
 	_pot_mesh.visible = pot > 0
 	var shown := _shown_stacks()
@@ -1531,7 +1564,7 @@ func _build_ui() -> void:
 	# Top left: where we are. Top right: rules and notebook.
 	var tag := _panel(_ui, "panel_dark", Vector2(16, 12))
 	var tag_label := _label(tag, 15, COLOR_BRASS)
-	tag_label.text = "마왕성 %d층 · 텍사스 홀덤 · 블라인드 %d/%d" % [Game.floor_number, small_blind, big_blind]
+	tag_label.text = "마왕성 %d층 · %s" % [Game.floor_number, _game_title()]
 	_rules_button = _button(_ui, "족보·규칙", "dark", _on_rules_pressed, Vector2(130, 48))
 	_rules_button.position = Vector2(1000, 12)
 	var music := _button(_ui, Game.music_button_text(), "dark", func() -> void: pass, Vector2(130, 48))
@@ -1579,6 +1612,7 @@ func _build_ui() -> void:
 
 	# Board: five slots that stay visible while empty, pot under it.
 	var slots := Control.new()
+	_slots = slots
 	slots.set_anchors_preset(Control.PRESET_FULL_RECT)
 	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(slots)
@@ -1618,6 +1652,7 @@ func _build_ui() -> void:
 	_raise_more = _button(_ui, "+", "dark", _step_raise.bind(1), Vector2(56, 44))
 	_raise_more.position = Vector2(1062, 556)
 	var row := HBoxContainer.new()
+	_action_row = row
 	row.add_theme_constant_override("separation", 8)
 	row.position = Vector2(660, 606)
 	_ui.add_child(row)
@@ -1665,6 +1700,7 @@ func _build_ui() -> void:
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_label.custom_minimum_size = Vector2(580, 0)
 	var hands_row := HBoxContainer.new()
+	_hands_row = hands_row
 	hands_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	hands_row.add_theme_constant_override("separation", 40)
 	result_box.add_child(hands_row)

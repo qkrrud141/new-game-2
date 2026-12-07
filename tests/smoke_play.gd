@@ -94,14 +94,39 @@ func _initialize() -> void:
 	stairs_tap.position = Vector2(280, 40) * 4.0
 	stairs_tap.global_position = stairs_tap.position
 	root.push_input(stairs_tap, true)
-	await _seconds(5.0)
+	# The walk can start from anywhere on the floor (after a game over, from the entrance).
+	for i in 30:
+		await _seconds(0.5)
+		if game.floor_number == 2 and current_scene != null and current_scene.name == "Floor2D" and current_scene.tables.size() > 0:
+			break
+	await _seconds(1.0)
 	_check(game.floor_number == 2, "tapping the open stairs climbs to floor 2")
 	_check(current_scene != null and current_scene.tables.has("mimic") and current_scene.tables.has("imp"), "floor 2 has the mimic and the imp")
 	game.enter_table("imp", Vector2(224, 118))
 	await _seconds(1.5)
-	_check(current_scene != null and current_scene.name == "Table3D" and current_scene.opp["id"] == "imp", "floor 2 table opens with the imp")
-	current_scene._leave_button.pressed.emit()
+	_check(current_scene != null and current_scene.name == "OddEven3D" and current_scene.opp["id"] == "imp", "floor 2 opens the odd-even table with the imp")
+	var odd_even: Node = current_scene
+	_check(odd_even._overlay.visible, "the dealer explains odd-even the first time")
+	odd_even._overlay_skip.pressed.emit()
+	var total: int = odd_even.player_stack + odd_even.opp_stack
+	var guessed := false
+	var hid := false
+	for i in 120:
+		await _seconds(0.25)
+		if odd_even.phase == odd_even.Phase.BET and odd_even.hider == 1 and not guessed:
+			odd_even._odd_button.pressed.emit()
+			guessed = true
+		elif odd_even.phase == odd_even.Phase.BET and odd_even.hider == 0 and not hid:
+			odd_even._on_hide(3)
+			hid = true
+		if guessed and hid and odd_even.phase == odd_even.Phase.BET:
+			break
+	_check(guessed and hid, "played a round guessing and a round hiding")
+	_check(odd_even.player_stack + odd_even.opp_stack == total, "odd-even only moves chips between the two")
+	_check(odd_even.round_no >= 3, "rounds alternate and keep going (round %d)" % odd_even.round_no)
+	odd_even._stand_button.pressed.emit()
 	await _seconds(1.5)
+	_check(current_scene != null and current_scene.name == "Floor2D", "standing up returns to the floor")
 
 	print("SMOKE done, %d failed checks" % failed)
 	quit(1 if failed > 0 else 0)

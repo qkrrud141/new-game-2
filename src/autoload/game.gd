@@ -4,6 +4,15 @@ extends Node
 
 const FLOOR_SCENE := "res://scenes/floor_2d.tscn"
 const TABLE_SCENE := "res://scenes/table_3d.tscn"
+## Which table scene each game uses.
+const GAME_SCENES := {
+	"holdem": "res://scenes/table_3d.tscn",
+	"oddeven": "res://scenes/oddeven_3d.tscn",
+}
+const GAME_NAMES := {"holdem": "텍사스 홀덤", "oddeven": "홀짝", "blackjack": "블랙잭", "liar": "라이어 다이스"}
+## The game each floor plays, floors 1-9 (5 is the rest floor). Floor 10 is a poker boss.
+const FLOOR_GAMES := {1: "holdem", 2: "oddeven", 3: "blackjack", 4: "liar", 5: "rest",
+	6: "holdem", 7: "oddeven", 8: "blackjack", 9: "liar", 10: "holdem"}
 const START_CHIPS := 30
 const FADE_TIME := 0.35
 const MUSIC := {
@@ -78,8 +87,8 @@ var opponents := {
 const FLOORS := {
 	1: {"area": "지하 감옥", "subtitle": "규칙을 배우는 곳", "bg": "floor1_bg", "cold": false, "opponents": ["goblin", "rat"], "blinds": [1, 2],
 		"intro": ""},
-	2: {"area": "보물 창고", "subtitle": "버릇을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["mimic", "imp"], "blinds": [2, 4],
-		"intro": "2층 몬스터들의 버릇은 1층과 뜻이 다르다. 판돈도 두 배다."},
+	2: {"area": "보물 창고", "subtitle": "홀짝 · 몸짓을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["mimic", "imp"], "blinds": [2, 4], "bets": [2, 10],
+		"intro": "2층은 홀짝. 쥔 구슬이 홀인지 짝인지, 몸짓을 보고 맞혀라."},
 }
 const LAST_BUILT_FLOOR := 2
 
@@ -212,6 +221,15 @@ func refill_companions() -> void:
 		var base: int = COMPANION_SKILLS[id]["charges"]
 		if base > 0:
 			companion_charges[id] = base + upgrade_level("hands")
+
+
+func floor_game(floor_index: int = -1) -> String:
+	return FLOOR_GAMES.get(floor_number if floor_index < 0 else floor_index, "holdem")
+
+
+## Odd-even bet range for this floor: [min, max].
+func bets() -> Array:
+	return floor_data().get("bets", [floor_number, floor_number * 5])
 
 
 func blinds() -> Array:
@@ -348,7 +366,7 @@ func enter_table(id: String, from_position: Vector2) -> void:
 	player_floor_position = from_position
 	has_floor_position = true
 	refill_companions()
-	_switch_to(TABLE_SCENE)
+	_switch_to(GAME_SCENES.get(floor_game(), TABLE_SCENE))
 
 
 func leave_table(message: String, opponent_chips_left: int) -> void:
