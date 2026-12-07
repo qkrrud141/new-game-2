@@ -15,6 +15,8 @@ func _initialize() -> void:
 		quit(1)
 		return
 
+	await _check_opening(game)
+
 	change_scene_to_file("res://scenes/floor_2d.tscn")
 	await _frames(10)
 	_check(current_scene != null and current_scene.name == "Floor2D", "floor scene loaded")
@@ -414,6 +416,82 @@ func _check_result_fits(table: Node) -> void:
 		_check(view.encloses(table._leave_button.get_global_rect()),
 			"its leave button stays on screen with %d lines" % lines)
 		_check(not table._get_up_button.visible, "the stand-up button hides under the result card")
+
+
+## START on a new save plays the opening; real key and mouse events step through it, Esc skips
+## the rest, and the next START goes straight to the first floor.
+func _check_opening(game: Node) -> void:
+	game.story_seen = false
+	change_scene_to_file("res://scenes/title.tscn")
+	await _frames(10)
+	_check(current_scene != null and current_scene.name == "Title", "title screen loaded")
+	_check(current_scene.get("_start_button") != null and current_scene._start_button.visible, "the title has a START sign")
+	game.start_game()
+	await _seconds(1.2)
+	var opening: Node = current_scene
+	_check(opening != null and opening.name == "Opening", "START on a new save plays the opening story")
+	if opening == null or opening.name != "Opening":
+		return
+	_check(opening.index == 0 and opening.typing, "the first scene starts typing")
+	await _seconds(0.4)
+	var shown: int = opening._label.visible_characters
+	_check(shown > 0 and shown < opening.current_text().length(), "the line is mid-typewriter after 0.4 s (%d chars)" % shown)
+	_check(opening._skip_button.visible, "the skip control is on screen")
+	_push_key(KEY_SPACE)
+	await _frames(2)
+	_check(not opening.typing and opening._label.visible_characters == -1, "first Space press completes the line")
+	_check(opening.index == 0, "...and stays on the same scene")
+	_push_key(KEY_ENTER)
+	await _seconds(0.6)
+	_check(opening.index == 1 and opening.typing, "Enter moves on to scene 2")
+	_push_click()
+	await _frames(2)
+	_push_click()
+	await _seconds(0.6)
+	_check(opening.index == 2, "a click finishes the line and the next click moves on")
+	_push_key(KEY_ESCAPE)
+	await _seconds(1.6)
+	_check(game.story_seen, "skipping marks the story as seen")
+	_check(current_scene != null and current_scene.name == "Floor2D", "Esc skips to the first floor")
+	game.story_seen = false  # keep the later checks independent of it
+
+	# Second run: START goes straight in; rewatch from the title ends back on the title.
+	game.story_seen = true
+	change_scene_to_file("res://scenes/title.tscn")
+	await _frames(10)
+	_check(current_scene.name == "Title", "back on the title")
+	game.start_game()
+	await _seconds(1.2)
+	_check(current_scene != null and current_scene.name == "Floor2D", "once seen, START skips the opening")
+	change_scene_to_file("res://scenes/title.tscn")
+	await _frames(10)
+	game.replay_opening()
+	await _seconds(1.2)
+	_check(current_scene != null and current_scene.name == "Opening", "the title can replay the opening")
+	current_scene.skip()
+	await _seconds(1.6)
+	_check(current_scene != null and current_scene.name == "Title", "a replay ends back on the title")
+	game.story_seen = false
+	game.opening_replay = false
+
+
+func _push_key(keycode: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = keycode
+		event.physical_keycode = keycode
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _push_click() -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = Vector2(400, 300)
+		event.global_position = event.position
+		root.push_input(event, true)
 
 
 ## Waits in real time (headless frames run much faster than the game's timers).

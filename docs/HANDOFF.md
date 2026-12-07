@@ -60,11 +60,15 @@ xvfb-run godot --path . --rendering-driver opengl3 --resolution 1280x720 --scrip
 python3 tools/make_sprites.py && python3 tools/make_table_art.py && python3 tools/make_title_art.py && python3 tools/make_music.py
 python3 tools/make_floor3_art.py   # 3층 배경, 갑옷/케르베로스 2D와 임시 초상화만
 python3 tools/make_floor4_art.py   # 4층 배경, 아라크네/가고일 2D, 임시 초상화, 주사위 그림만
+python3 tools/make_opening_art.py  # 오프닝 스토리 컷 6장(assets/opening/)만. 대사는 src/core/opening_story.gd
 
 # 3층 시안 스크린샷 (덱을 쌓아서 같은 장면을 찍는다)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_floor3.gd -- /workspace/soulstakes_f3_mockups
 # 4층 시안 (주사위를 쌓아서 찍는다)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_floor4.gd -- /workspace/soulstakes_f4_mockups
+
+# 오프닝 시안 (새 게임 START 때 나오는 컷신)
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_opening.gd -- /workspace/soulstakes_opening_mockups
 
 # 윈도우 exe (export_presets.cfg의 "Windows Desktop", windows 템플릿 필요)
 godot --headless --path . --export-release "Windows Desktop" build/windows/SoulStakes.exe
@@ -72,5 +76,7 @@ godot --headless --path . --export-release "Windows Desktop" build/windows/SoulS
 # 웹(폰) 빌드 — 요청 있을 때만
 GODOT=godot tools/build_web.sh
 ```
+
+오프닝은 새 게임 START에서 한 번만 나오고(`Game.story_seen`, 저장 파일 `meta.cfg`에 기록), 이후에는 건너뛰어요. 타이틀의 "오프닝" 버튼으로 다시 볼 수 있어요.
 
 헤드리스/`--script` 실행에서는 저장 파일(`user://meta.cfg`)을 읽고 쓰지 않는다 (`Game.persist`).
