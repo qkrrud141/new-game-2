@@ -391,7 +391,9 @@ func _rest_screen() -> Node:
 	for i in 120:
 		await _seconds(0.05)
 		if current_scene != null and current_scene.name == "RestGames" and current_scene.get("board") != null:
-			await _seconds(0.2)
+			# Wait for the fade to finish, or the next scene switch is ignored.
+			while root.get_node("Game")._switching:
+				await _seconds(0.05)
 			return current_scene
 	_check(false, "the rest game screen opened")
 	return null
