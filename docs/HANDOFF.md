@@ -1,0 +1,66 @@
+# 인수인계 (다음 작업자에게)
+
+Soul Stakes (마왕성의 도박사): 마왕성 40층을 도박으로 올라가는 로그라이크. Godot 4.7.2, GDScript, GL Compatibility 렌더러.
+기획 전체는 [GDD.md](GDD.md), 코드 구조는 [PROJECT.md](PROJECT.md)에 있다. 사용자에게는 **한국어**로 답한다.
+
+## 지금 된 것
+
+- 첫 화면: 3D 테이블에 캐릭터 5명, 픽셀 로고, START 글자 버튼, 기록 패널 (`src/ui/title_screen.gd`)
+- 1층 홀덤 (고블린, 쥐) — `src/table/table_3d.gd` (공용 테이블 씬, 다른 게임이 상속)
+- 2층 홀짝 (미믹, 임프) — `src/table/oddeven_3d.gd`, 규칙/AI는 `src/core/odd_even.gd`
+- 층 화면 2D 픽셀 (`src/explore/floor_2d.gd`), 계단, 따라다니는 동료, 1층 악명 제단
+- 성장: 현상금, 층별 판돈, 악명 영구 강화(저장), 동료 능력(런 전체에서 한 번씩만)
+- 3D 캐릭터: 사용자가 Tripo로 뽑은 GLB를 `tools/model_shrink`로 줄이고 뼈대를 넣어 `assets/models/`에 둠
+- 음악(`tools/make_music.py`), 효과음, 버튼 스킨(`src/ui/ui_style.gd`, 아트는 `tools/make_table_art.py`)
+
+## 층 계획 (사용자와 확정)
+
+| 층 | 내용 |
+|---|---|
+| 1 | 홀덤 (완료) |
+| 2 | 홀짝 (완료) |
+| 3 | **블랙잭** ← 다음 작업 |
+| 4 | 라이어 다이스 |
+| 5 | 휴식층: 경마, 슬롯, 대소 주사위, 스크래치 복권. 영혼 칩을 조금씩 건다(한 판 최대 금액 제한) |
+| 6~9 | 1~4층 게임 순서 반복, 더 센 몬스터 |
+| 10 | 보스: 포커(홀덤). 보스 전용 스킬, 더 강한 심리전 |
+
+`src/autoload/game.gd`의 `FLOOR_GAMES`, `GAME_SCENES`, `FLOORS`에 층을 추가한다. 새 게임은 `oddeven_3d.gd`처럼 `table_3d.gd`를 상속해서 훅(`_game_id`, `_game_title`, `_tutorial_pages`, `_rules_text`, `_pot_amount`, `_shown_stacks`, `_stakes`, `_start_hand`, `_update_ui`, `_update_actions`, `_can_use_companion`, `_apply_companion`)만 바꾼다.
+
+새 게임마다 꼭 넣을 것:
+- 처음 앉으면 딜러가 규칙을 설명하는 튜토리얼 페이지
+- 몬스터 버릇은 **몸짓으로만** 보여 주기 (글로 쓰지 않는다). 결판 뒤 버릇 수첩에만 기록
+- 심리전 요소 (몬스터가 플레이어 패턴을 읽는 등)
+- 동료 4명의 그 게임용 능력 (`_apply_companion`)
+- `tests/test_runner.gd`에 규칙/AI 단위 테스트, `tests/smoke_play.gd`에 실제 플레이 몇 판
+
+## 사용자 취향 (중요)
+
+- **화면이 바뀌는 작업은 먼저 시안(스크린샷)을 보여 주고 승인 받은 뒤 적용한다.** 확인 없이 바꿨다가 혼난 적 있음.
+- 게임성 최우선. 촌스러운 장식 싫어함 (버튼 뿔 장식은 삭제 요청받음).
+- 화면을 어지럽히는 것 싫어함: 버릇 설명 글, 딜러 귀띔, 큰 네모 칸 다 없앰. 말칸은 말할 때만 3초 뜨고 사라짐. 몬스터 이름은 머리 위에 떠 있음.
+- 폰 버전(웹)은 **요청할 때만** 만든다. PC는 윈도우 exe.
+- 일반 몬스터는 2등신 귀여운 스타일, 보스·사천왕·마왕은 무섭게. "해골/박쥐 같은 흔한 몬스터" 싫어함 → 마왕성다운 출연진(GDD 출연진 표).
+- 3D 모델은 사용자가 Tripo로 뽑아 준다 (Smart Low Poly, 2만 폴리곤, PBR 끔, 리깅 끔, GLB). 프롬프트는 300자 이내.
+
+## 명령어
+
+```
+# 테스트 (단위 + 실제 플레이)
+godot --headless --path . --script res://tests/test_runner.gd
+godot --headless --path . --script res://tests/smoke_play.gd
+
+# 스크린샷 (리눅스 가상 화면)
+xvfb-run godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot.gd
+
+# 아트/음악 다시 만들기
+python3 tools/make_sprites.py && python3 tools/make_table_art.py && python3 tools/make_title_art.py && python3 tools/make_music.py
+
+# 윈도우 exe (export_presets.cfg의 "Windows Desktop", windows 템플릿 필요)
+godot --headless --path . --export-release "Windows Desktop" build/windows/SoulStakes.exe
+
+# 웹(폰) 빌드 — 요청 있을 때만
+GODOT=godot tools/build_web.sh
+```
+
+헤드리스/`--script` 실행에서는 저장 파일(`user://meta.cfg`)을 읽고 쓰지 않는다 (`Game.persist`).
