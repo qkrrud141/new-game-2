@@ -11,38 +11,32 @@ extends RefCounted
 ## Typewriter speed, characters per second.
 const CHARS_PER_SECOND := 26.0
 
-## "fx" picks the drifting specks over the picture: ember (rising sparks), mote (falling light),
-## dust (slow floating dust) or "" for none.
+## Art: 320x180 PNGs at assets/opening/scene_1.png .. scene_6.png, shown 4x with nearest-neighbour.
+## Keep important action above y=118 (the text band covers the bottom).
 const SCENES: Array[Dictionary] = [
 	{
 		"image": "res://assets/opening/scene_1.png",
 		"lines": ["마족이 쳐들어온 날, 나는 모든 걸 잃었다.", "집도, 고향도, 남은 건 아무것도 없었다."],
-		"fx": "ember",
 	},
 	{
 		"image": "res://assets/opening/scene_2.png",
 		"lines": ["그 뒤로는 하루하루 도박판에서 버텼다.", "잃을 것도 없는 놈이 겁낼 게 뭐 있겠어."],
-		"fx": "dust",
 	},
 	{
 		"image": "res://assets/opening/scene_3.png",
 		"lines": ["그런 나를 여신이 골랐단다.", "용사님이라나 뭐라나."],
-		"fx": "mote",
 	},
 	{
 		"image": "res://assets/opening/scene_4.png",
 		"lines": ["어차피 힘든 삶, 밑져야 본전이지.", "그래서 마왕성에 숨어들었다."],
-		"fx": "",
 	},
 	{
 		"image": "res://assets/opening/scene_5.png",
 		"lines": ["그런데 이게 웬걸, 칼 대신 칩을 밀어 주네?", "여긴 싸움이 아니라 도박으로 승부를 본단다."],
-		"fx": "",
 	},
 	{
 		"image": "res://assets/opening/scene_6.png",
 		"lines": ["이건 내가 잘하지.", "좋아, 바로 마왕까지 잡아 보자고."],
-		"fx": "",
 	},
 ]
 
