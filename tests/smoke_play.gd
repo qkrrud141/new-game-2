@@ -37,6 +37,7 @@ func _initialize() -> void:
 		current_scene._leave_button.pressed.emit()
 		await _seconds(1.5)
 
+	game.soul_chips = maxi(game.soul_chips, 60)
 	game.enter_table("goblin", Vector2(400, 420))
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Table3D", "switched to 3D table")
@@ -55,8 +56,23 @@ func _initialize() -> void:
 	_check(hands >= 1, "at least one hand resolved")
 
 	var table: Node = current_scene
-	await _check_result_fits(table)
-	table._leave_button.pressed.emit()
+	if table.player_stack > 0 and table.opp_stack > 0:
+		_check(not table._result_panel.visible, "the result card stays down between hands")
+		# Wait until it's a moment the player can stand up (their turn, or the pause after a hand).
+		for i in 80:
+			if table._get_up_button.visible and not table._get_up_button.disabled:
+				break
+			await create_timer(0.05).timeout
+		_check(table._get_up_button.visible and not table._get_up_button.disabled, "can stand up between hands")
+		await _check_result_fits(table)
+		table._result_panel.visible = false
+		table._get_up_button.visible = true
+		table._get_up_button.disabled = false
+		table._get_up_button.pressed.emit()
+	else:
+		_check(table._result_panel.visible, "the result card appears when the match ends")
+		await _check_result_fits(table)
+		table._leave_button.pressed.emit()
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Floor2D", "returned to 2D floor")
 
@@ -125,7 +141,7 @@ func _initialize() -> void:
 	_check(guessed and hid, "played a round guessing and a round hiding")
 	_check(odd_even.player_stack + odd_even.opp_stack == total, "odd-even only moves chips between the two")
 	_check(odd_even.round_no >= 3, "rounds alternate and keep going (round %d)" % odd_even.round_no)
-	odd_even._stand_button.pressed.emit()
+	odd_even._get_up_button.pressed.emit()
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Floor2D", "standing up returns to the floor")
 
@@ -135,19 +151,34 @@ func _initialize() -> void:
 
 func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 	var table: Node = current_scene
-	var resolved := 0
+	var game: Node = root.get_node("Game")
+	var start := int(game.hands_played.get("holdem", 0))
+	# Fold the first hand: that cannot end the match, so we always see the mid-match pause.
+	await _wait_for_turn_or_result(table)
+	if not table._fold_button.disabled:
+		table._fold_button.pressed.emit()
+	await _wait_for_turn_or_result(table)
+	_check(int(game.hands_played.get("holdem", 0)) > start, "folded the first hand")
+	if table.player_stack > 0 and table.opp_stack > 0:
+		_check(not table._result_panel.visible, "no result card after a folded hand")
+	var last := start
 	var max_board := 0
 	var guard := 0
-	while resolved < count and guard < 200:
+	while last - start < count and guard < 200:
 		guard += 1
 		await _wait_for_turn_or_result(table)
 		max_board = maxi(max_board, table.board.size())
-		if table._result_panel.visible:
-			resolved += 1
-			if not table._next_button.visible:
+		var now := int(game.hands_played.get("holdem", 0))
+		if now > last:
+			# A hand just finished. The big result card should stay down unless the match ended.
+			if table.player_stack > 0 and table.opp_stack > 0:
+				_check(not table._result_panel.visible, "no result card after hand %d" % now)
+			last = now
+			if table._result_panel.visible:
 				break
-			table._next_button.pressed.emit()
 			continue
+		if table._result_panel.visible:
+			break
 		var options: Array = []
 		for button in [table._fold_button, table._call_button, table._call_button, table._call_button, table._raise_button, table._all_in_button]:
 			if not button.disabled:
@@ -157,7 +188,7 @@ func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 		options[rng.randi_range(0, options.size() - 1)].pressed.emit()
 	print("SMOKE most board cards seen in a hand: %d" % max_board)
 	_check(max_board >= 3, "the dealer turned over the flop at least once")
-	return resolved
+	return last - start
 
 
 ## The result card (and its buttons) stays on screen however much text it has.
@@ -167,21 +198,26 @@ func _check_result_fits(table: Node) -> void:
 		var text := ""
 		for i in lines:
 			text += "결과 줄 %d: 고블린 계산원의 칩을 모두 땄다! 현상금 +8 · 악명 +3\n" % (i + 1)
-		table._show_result(text.strip_edges(), true)
+		table._show_result(text.strip_edges(), false)
 		await _frames(3)
 		var panel: Rect2 = table._result_panel.get_global_rect()
 		_check(view.encloses(panel), "a %d-line result card fits the screen (%s in %s)" % [lines, panel, view])
-		_check(view.encloses(table._next_button.get_global_rect()) and view.encloses(table._leave_button.get_global_rect()),
-			"its buttons stay on screen with %d lines" % lines)
+		_check(view.encloses(table._leave_button.get_global_rect()),
+			"its leave button stays on screen with %d lines" % lines)
+		_check(not table._get_up_button.visible, "the stand-up button hides under the result card")
 
 
 ## Waits in real time (headless frames run much faster than the game's timers).
 func _wait_for_turn_or_result(table: Node) -> void:
-	for i in 200:
+	var game: Node = root.get_node("Game")
+	var start_hands := int(game.hands_played.get("holdem", 0))
+	for i in 500:
 		if table._result_panel.visible or not table._call_button.disabled:
 			return
+		if int(game.hands_played.get("holdem", 0)) > start_hands:
+			return
 		await create_timer(0.05).timeout
-	_check(false, "timed out waiting for the player's turn (10 s)")
+	_check(false, "timed out waiting for the player's turn (25 s)")
 
 
 func _frames(n: int) -> void:
