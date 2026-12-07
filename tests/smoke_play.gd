@@ -228,6 +228,11 @@ func _initialize() -> void:
 	await _seconds(1.5)
 	var poker: Node = current_scene
 	await _wait_for_turn_or_result(poker)
+	# The wait also returns when a hand ends early (monster folds); be on our own turn.
+	for i in 200:
+		if not poker._call_button.disabled:
+			break
+		await _seconds(0.05)
 	_check(poker._can_use_companion("cerberus"), "the cerberus can sniff at the hold'em table")
 	poker._use_companion("cerberus")
 	_check(str(poker._companion_bubble_label.text).contains("냄새"), "the cerberus says what it smells")

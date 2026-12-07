@@ -60,6 +60,7 @@ func _initialize() -> void:
 		"test_early_tell_clarity",
 		"test_early_first_read_and_tips",
 		"test_early_first_hand_deck",
+		"test_early_sfx_dropins",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -1273,4 +1274,16 @@ func test_early_first_hand_deck() -> bool:
 	game.hands_played = {"holdem": 1}
 	check(not game.first_hand_scripted(), "only the first")
 	game.hands_played = keep
+	return true
+
+
+## The sound designer's early_fun cues are in, by name, and load (table_3d.gd SFX_CUES).
+func test_early_sfx_dropins() -> bool:
+	for cue in ["tell_caught", "milestone_50", "milestone_25", "allin_hush", "read_success", "notebook_open"]:
+		var path := "res://assets/sfx/%s.ogg" % cue
+		check(ResourceLoader.exists(path), "%s is in" % path)
+		check(load(path) is AudioStream, "%s loads as audio" % path)
+	var table_src := FileAccess.get_file_as_string("res://src/table/table_3d.gd")
+	for cue in ["tell_caught", "milestone_50", "milestone_25", "allin_hush", "read_success", "notebook_open"]:
+		check(table_src.contains("\"%s\": {" % cue), "SFX_CUES maps %s" % cue)
 	return true

@@ -43,6 +43,7 @@ const PILE_MAX := 180
 const COMPANION_ONE_COLUMN := 4
 ## The monster's emote never rises into the top bar.
 const EMOTE_MIN_Y := 100.0
+const COMPANION_BUBBLE_MIN_Y := 90.0
 const CHIP_PLAYER := [Color("c23b3b"), Color("e9dcc0")]
 const CHIP_OPP := [Color("3a5ea8"), Color("2e2836")]
 const CHIP_POT := [Color("c23b3b"), Color("3a5ea8"), Color("e9dcc0"), Color("d6a447")]
@@ -129,6 +130,19 @@ const COLOR_DEALER := Color("9fc4b0")
 const COLOR_PANEL := Color(0.08, 0.067, 0.06, 0.92)
 ## Bundled so Korean text and card suits also render on the web and on phones (no system fonts there).
 const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
+## Sound designer cues (assets/sfx/<name>.ogg, HANDOFF.md "SFX drop-in"). Name-based: replacing
+## a file with the same name needs no code change. volume: dB on top of the usual -4 dB
+## (sound designer's README). fallback: the temp SFX key played when the file is missing
+## ("" = silence, the old behaviour). Each cue gets 2 voices so a quick repeat keeps its tail.
+const SFX_CUES := {
+	"tell_caught": {"volume": 0.0, "fallback": "knock"},
+	"milestone_50": {"volume": 0.0, "fallback": "knock"},
+	"milestone_25": {"volume": -2.0, "fallback": "knock"},
+	"allin_hush": {"volume": -2.0, "fallback": ""},
+	"read_success": {"volume": -2.0, "fallback": ""},
+	"notebook_open": {"volume": -3.0, "fallback": "tick"},
+}
+const SFX_CUE_DIR := "res://assets/sfx/"
 const SFX := {
 	"deal": preload("res://assets/sfx/deal.wav"),
 	"flip": preload("res://assets/sfx/flip.wav"),
@@ -349,6 +363,11 @@ var _notebook_auto: Tween
 var _tip_now := ""
 ## The dealer's 50% / 25% call from the last band check ("" when there was none).
 var _milestone_call := ""
+var _last_tell_cue_ms := -100000
+## The first-read dealer line and when it was said, so a milestone call right after
+## (same settle) keeps it instead of wiping it.
+var _read_call := ""
+var _read_call_ms := -100000
 var _last_banner_color := Color.WHITE
 
 
@@ -793,6 +812,7 @@ func _monster_last_allin() -> void:
 ## and the monster says one line. No overlay, no extra text.
 func _hush(line: String = "") -> void:
 	Game.hush_music(0.8)
+	_play_cue("allin_hush")
 	var tween := create_tween()
 	tween.tween_property(_camera, "fov", BASE_FOV - 5.0, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tween.tween_interval(0.45)
@@ -817,10 +837,20 @@ func _check_fear_band() -> void:
 	if line != "":
 		_say(line)
 	if down:
-		_play("knock")
+		_play_cue("milestone_50" if band == "shaken" else "milestone_25")
+		# Owner decision: each milestone (50%, 25%) also pushes its anger up one step.
+		var before := ai.tilt
+		ai.add_tilt(1)
+		_update_tilt_visual()
 		_express("worried", 1.8)
 		_milestone_call = "%s의 칩, %s 아래로 내려갔습니다." % [opp["name"], "절반" if band == "shaken" else "4분의 1"]
-		_deal_say(_milestone_call)
+		if ai.tilt > before:
+			_emote_show("열받음!", COLOR_RED)
+			_milestone_call += " 분노 %d/%d." % [ai.tilt, OpponentAI.MAX_TILT]
+		if _read_call != "" and Time.get_ticks_msec() - _read_call_ms < 1500:
+			_deal_say(_read_call + "\n" + _milestone_call)
+		else:
+			_deal_say(_milestone_call)
 
 
 ## The first right read of the run: +2 infamy at once, and (once per save) the altar hint.
@@ -832,7 +862,10 @@ func _check_read(read_right: bool) -> String:
 	if paid <= 0:
 		return ""
 	var hint := Game.take_altar_hint()
-	_deal_say("버릇을 읽으셨군요. 악명 +%d." % paid + (" 악명은 1층 입구 제단에서 영구 강화로 바꿉니다." if hint else ""))
+	_read_call = "버릇을 읽으셨군요. 악명 +%d." % paid + (" 악명은 1층 입구 제단에서 영구 강화로 바꿉니다." if hint else "")
+	_read_call_ms = Time.get_ticks_msec()
+	_deal_say(_read_call)
+	_play_cue("read_success")
 	return "버릇을 읽었다! 악명 +%d" % paid
 
 
@@ -866,6 +899,8 @@ func _notebook_confirm(tell: String, truth: int) -> void:
 		if _result_panel.visible:
 			return
 		_notebook_panel.visible = true
+		_emote.visible = false
+		_play_cue("notebook_open")
 		_notebook_panel.move_to_front())
 	_notebook_auto.tween_interval(3.5)
 	_notebook_auto.tween_callback(func() -> void:
@@ -892,6 +927,25 @@ func _update_stake_label() -> void:
 		return
 	var short_name := String(opp["name"]).split(" ")[0]
 	_stake_label.text = "걸린 칩 %d · %s 칩의 %d%%" % [at, short_name, roundi(100.0 * at / float(opp_stack))]
+	_place_stake_label()
+
+
+## Owner decision: the stake line sits up on the pot label's line (to its right), clear of
+## the 3D pot chips below it. With no pot text yet it takes the pot label's spot.
+func _place_stake_label() -> void:
+	var pot_mid := _pot_label.position.y + _pot_label.size.y * 0.5
+	var font := _stake_label.get_theme_font("font")
+	var font_size := _stake_label.get_theme_font_size("font_size")
+	var width := ceilf(font.get_string_size(_stake_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x) + 16.0
+	_stake_label.size = Vector2(width, 24)
+	if _pot_label.text == "":
+		_stake_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_stake_label.position = Vector2(640.0 - width * 0.5, pot_mid - 12.0)
+		return
+	var pot_font := _pot_label.get_theme_font("font")
+	var pot_w := pot_font.get_string_size(_pot_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _pot_label.get_theme_font_size("font_size")).x
+	_stake_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_stake_label.position = Vector2(640.0 + pot_w * 0.5 + 10.0, pot_mid - 10.0)
 
 
 ## One-line tip right before an action, each shown once per save (first10min.md ②).
@@ -1451,11 +1505,54 @@ func _build_dealer() -> void:
 
 func _build_sfx() -> void:
 	for key in SFX:
-		var player := AudioStreamPlayer.new()
-		player.stream = SFX[key]
-		player.volume_db = -4.0
-		add_child(player)
-		_sfx_players[key] = player
+		_add_sfx_player(key, SFX[key])
+	for cue in SFX_CUES:
+		for ext in [".ogg", ".wav"]:
+			var path: String = SFX_CUE_DIR + cue + ext
+			if ResourceLoader.exists(path):
+				var stream := load(path) as AudioStream
+				if stream:
+					var player := _add_sfx_player("cue_" + cue, stream)
+					player.volume_db += float(SFX_CUES[cue]["volume"])
+					player.max_polyphony = 2
+					break
+
+
+func _add_sfx_player(key: String, stream: AudioStream) -> AudioStreamPlayer:
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.volume_db = -4.0
+	add_child(player)
+	_sfx_players[key] = player
+	return player
+
+
+func has_sfx_cue(cue: String) -> bool:
+	return _sfx_players.has("cue_" + cue)
+
+
+## Plays a sound designer cue, or its fallback temp sound when the file isn't in.
+func _play_cue(cue: String) -> void:
+	var player: AudioStreamPlayer = _sfx_players.get("cue_" + cue)
+	if player:
+		player.play()
+		return
+	var fallback: String = SFX_CUES.get(cue, {}).get("fallback", "")
+	if fallback != "":
+		_play(fallback)
+
+
+## Habit sounds: with tell_caught.ogg in, it plays once as the camera pushes in; otherwise the
+## old temp clicks (knock / flip / tick) repeat with the motion as before.
+func _tell_sound(fallback: String) -> void:
+	if not has_sfx_cue("tell_caught"):
+		if fallback != "":
+			_play(fallback)
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_tell_cue_ms > 900:
+		_last_tell_cue_ms = now
+		_play_cue("tell_caught")
 
 
 func _play(key: String) -> void:
@@ -1664,6 +1761,7 @@ func _reveal_opponent_cards() -> void:
 func _play_tell(tell: String) -> void:
 	if tell != "":
 		_tell_focus()
+		_tell_sound("")
 	if tell == "look_away":
 		_express("look", 1.6)
 	elif tell != "":
@@ -1672,7 +1770,7 @@ func _play_tell(tell: String) -> void:
 		var tween := create_tween()
 		for i in 5:
 			tween.tween_callback(func() -> void: _express(pose, 0.12))
-			tween.tween_callback(_play.bind(sound))
+			tween.tween_callback(_tell_sound.bind(sound))
 			tween.tween_interval(0.2)
 
 
@@ -1715,7 +1813,18 @@ func _emote_show(text: String, color: Color) -> void:
 	# and left of the top-right buttons, even for tall models whose head is near the top.
 	var at := head - Vector2(0, _emote.size.y)
 	at.y = maxf(at.y, EMOTE_MIN_Y)
-	at.x = clampf(at.x, 250.0, 850.0 - _emote.size.x)
+	# Also clear of the open notebook (top right) and a companion's bubble (top left).
+	var left := 250.0
+	var right := 850.0
+	if _notebook_panel and _notebook_panel.visible:
+		right = minf(right, _notebook_panel.position.x - 8.0)
+	if _companion_bubble and _companion_bubble.visible:
+		var bubble := Rect2(_companion_bubble.position, _companion_bubble.size)
+		if bubble.end.x + 8.0 + _emote.size.x <= right:
+			left = maxf(left, bubble.end.x + 8.0)
+		else:
+			at.y = maxf(at.y, bubble.end.y + 6.0)
+	at.x = clampf(at.x, left, maxf(left, right - _emote.size.x))
 	_emote.position = at
 	_emote.visible = true
 	_emote.pivot_offset = _emote.size * 0.5
@@ -2389,7 +2498,8 @@ func _companion_say(id: String, text: String) -> void:
 	var cols := _companion_column.columns
 	var row_h := 46.0 if cols > 1 else 52.0
 	var right := _companion_column.position.x + _companion_column.get_combined_minimum_size().x
-	_companion_bubble.position = Vector2(right + 10, 70 + (index / cols) * row_h)
+	# Below the monster's mood line (y ~84), so the bubble never sits on the name plate text.
+	_companion_bubble.position = Vector2(right + 10, maxf(70 + (index / cols) * row_h, COMPANION_BUBBLE_MIN_Y))
 	_companion_bubble.visible = true
 	_companion_bubble.modulate.a = 1.0
 	if _companion_bubble_tween and _companion_bubble_tween.is_valid():
@@ -2546,13 +2656,19 @@ func _update_notebook() -> void:
 
 
 func _toggle_notebook() -> void:
-	_play("tick")
 	_notebook_panel.visible = not _notebook_panel.visible
+	if _notebook_panel.visible:
+		_emote.visible = false
+		_play_cue("notebook_open")
+	else:
+		_play("tick")
 	# Draw over emotes and bubbles that were added to the UI later.
 	_notebook_panel.move_to_front()
 
 
 func _show_result(text: String, can_continue: bool) -> void:
+	# The card's title repeats the banner; the banner would sit on the card's top edge.
+	_banner.visible = false
 	_result_title.text = _last_banner if _last_banner != "" else "결과"
 	_result_title.add_theme_color_override("font_color", _last_banner_color)
 	_result_label.text = text

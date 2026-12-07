@@ -79,6 +79,11 @@ var _reveal_label: Label
 
 # ---------------------------------------------------------------- hooks
 
+## [tell, plan] shown with the monster's latest bid ([] = no habit), and the player's
+## answer to it: [that tell, doubted?]. Used for the first-read +2.
+var _last_bid_tell: Array = []
+var _answered_tell: Array = []
+
 func _game_id() -> String:
 	return "liar"
 
@@ -275,6 +280,8 @@ func _start_hand() -> void:
 	phase = Phase.DEALING
 	_stack_at_hand_start = player_stack
 	tells_this_hand.clear()
+	_last_bid_tell = []
+	_answered_tell = []
 	player_bids.clear()
 	player_faces.clear()
 	bid = NO_BID
@@ -365,6 +372,8 @@ func _on_bid() -> void:
 	_play("tick")
 	game.note_player_turn(false)
 	bid = wanted
+	if bidder == 1:
+		_answered_tell = [_last_bid_tell, false]
 	bidder = 0
 	player_bids.append(wanted)
 	if not player_faces.has(wanted.y):
@@ -380,6 +389,7 @@ func _on_doubt() -> void:
 		return
 	_play("tick")
 	game.note_player_turn(true)
+	_answered_tell = [_last_bid_tell, true]
 	_deal_say("도전자, 거짓말! 컵을 엽니다.")
 	_showdown(0)
 
@@ -423,8 +433,10 @@ func _monster_turn() -> void:
 	_last_monster_plan = pick["plan"]
 	_raise_stake()
 	var tell := ai.tell_for(_last_monster_plan)
+	_last_bid_tell = []
 	if tell != "":
 		tells_this_hand.append([tell, _last_monster_plan])
+		_last_bid_tell = [tell, _last_monster_plan]
 	var read := game.read_kind("bluff" if pick["bluff"] else "bid", bid, player_faces)
 	if read != "":
 		_say(ai.line_for(read))
@@ -527,6 +539,9 @@ func _finish(delta: int, lines: Array[String]) -> void:
 		lines.append("%s이(가) 열받았다! (분노 %d/%d)" % [opp["name"], ai.tilt, OpponentAI.MAX_TILT])
 	elif ai.tilt < before:
 		lines.append("%s이(가) 조금 진정했다." % opp["name"])
+	var read_line := _check_read(_dice_read_right(delta))
+	if read_line != "":
+		lines.append(read_line)
 	_update_ui()
 	var text := "\n".join(lines)
 	# Between hands only the banner shows; the result card waits for the match to end.
@@ -639,7 +654,7 @@ func _play_tell(tell: String) -> void:
 				_push_left = 1.1
 				var clink := create_tween()
 				clink.tween_interval(0.35)
-				clink.tween_callback(_play.bind("tick"))
+				clink.tween_callback(_tell_sound.bind("tick"))
 			else:
 				super("tap")
 		"wings":
@@ -647,7 +662,7 @@ func _play_tell(tell: String) -> void:
 				_flap_left = 1.3
 				var flutter := create_tween()
 				for i in 4:
-					flutter.tween_callback(_play.bind("flip"))
+					flutter.tween_callback(_tell_sound.bind("flip"))
 					flutter.tween_interval(0.25)
 			else:
 				super("giggle")
@@ -879,3 +894,19 @@ func _at_stake() -> int:
 	if phase == Phase.RESULT or phase == Phase.TUTORIAL:
 		return 0
 	return ceili(_pot_amount() / 2.0)
+
+
+## Liar's dice read (first10min.md ⑤ +2): judged on the last monster bid the player answered.
+## Its habit told the truth and the player won the round by acting on it: a bluff habit
+## the player called "거짓말!" on, or a strength habit the player believed (bid over it).
+func _dice_read_right(delta: int) -> bool:
+	if delta <= 0 or _answered_tell.size() < 2:
+		return false
+	var tell: Array = _answered_tell[0]
+	if tell.size() < 2:
+		return false
+	var means: int = ai.profile()["tell_means"]
+	if int(tell[1]) != means:
+		return false
+	var doubted: bool = _answered_tell[1]
+	return doubted if means == OpponentAI.Plan.BLUFF else not doubted

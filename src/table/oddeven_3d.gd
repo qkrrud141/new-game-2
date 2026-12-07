@@ -86,6 +86,11 @@ func _stakes() -> float:
 
 
 ## While the player guesses: the bet on the stepper (or the one already down).
+## The match card opens where the parity reveal sits: the card says it instead.
+func _show_result(text: String, can_continue: bool) -> void:
+	_reveal_label.visible = false
+	super(text, can_continue)
+
 func _at_stake() -> int:
 	if phase == Phase.RESULT or phase == Phase.TUTORIAL:
 		return 0

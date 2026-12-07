@@ -142,11 +142,11 @@ func _build_top() -> void:
 
 func _build_result() -> void:
 	_result_label = RestUI.outlined(RestUI.label(_ui, 38, RestUI.COLOR_GOLD, ""), 10)
-	_result_label.position = Vector2(340, 526)
+	_result_label.position = Vector2(340, 514)
 	_result_label.size = Vector2(600, 50)
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_line = RestUI.outlined(RestUI.label(_ui, 18, RestUI.COLOR_TEXT, ""), 6)
-	_result_line.position = Vector2(340, 574)
+	_result_line.position = Vector2(340, 578)
 	_result_line.size = Vector2(600, 28)
 	_result_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 

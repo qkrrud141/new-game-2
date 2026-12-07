@@ -615,6 +615,13 @@ func _switch_to(path: String) -> void:
 	_switching = true
 	if path == FLOOR_SCENE:
 		path = floor_scene()
+	if _fade_rect == null or not is_inside_tree():
+		# Called before the autoload is ready (unit tests run game_over() at load): switch
+		# without the fade, or not at all when there is no tree yet.
+		if is_inside_tree():
+			get_tree().change_scene_to_file(path)
+		_switching = false
+		return
 	var tween := create_tween()
 	tween.tween_property(_fade_rect, "color:a", 1.0, FADE_TIME)
 	await tween.finished

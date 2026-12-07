@@ -55,6 +55,9 @@ var _reveal_label: Label
 
 # ---------------------------------------------------------------- hooks
 
+## The player gave up half this hand (start or answering a double): a "fold" for reads.
+var _surrendered := false
+
 func _game_id() -> String:
 	return "blackjack"
 
@@ -206,6 +209,7 @@ func _start_hand() -> void:
 	_whispered = false
 	_shield_armed = false
 	_sniffed = false
+	_surrendered = false
 	_last_banner = ""
 	_reveal_label.visible = false
 	_pot_x = POT_HOME.x
@@ -383,6 +387,7 @@ func _on_surrender() -> void:
 	_play("tick")
 	if answering:
 		game.learn_answer(true)
+	_surrendered = true
 	var cost := Blackjack.surrender_cost(stakes[0])
 	_deal_say("도전자, 항복. %d칩을 내놓습니다." % cost)
 	_finish(-cost, ["항복했다. 건 칩의 절반, %d칩만 잃었다." % cost], false)
@@ -576,9 +581,28 @@ func _finish(delta: int, lines: Array[String], showdown: bool, monster_folded: b
 		lines.append("%s이(가) 열받았다! (분노 %d/%d)" % [opp["name"], ai.tilt, OpponentAI.MAX_TILT])
 	elif ai.tilt < before:
 		lines.append("%s이(가) 조금 진정했다." % opp["name"])
+	var read_line := _check_read(_blackjack_read_right(delta))
+	if read_line != "":
+		lines.append(read_line)
 	_update_ui()
 	var text := "\n".join(lines)
 	await _after_hand(text)
+
+
+## Blackjack read (first10min.md ⑤ +2): a habit this hand told the truth and the player
+## acted on it. Bluff habit (weak cards under that corner) -> the player came out ahead.
+## Strength habit -> the player surrendered (at the start, or to the monster's double).
+func _blackjack_read_right(delta: int) -> bool:
+	var means: int = ai.profile()["tell_means"]
+	var honest := false
+	for t in tells_this_hand:
+		if int(t[1]) == means:
+			honest = true
+	if not honest:
+		return false
+	if means == OpponentAI.Plan.BLUFF:
+		return delta > 0
+	return _surrendered
 
 
 func _show_result(text: String, can_continue: bool) -> void:
@@ -615,7 +639,7 @@ func _play_tell(tell: String) -> void:
 				var clank := create_tween()
 				for i in 3:
 					clank.tween_interval(0.3)
-					clank.tween_callback(_play.bind("knock"))
+					clank.tween_callback(_tell_sound.bind("knock"))
 			else:
 				super("lid")
 		"wag":
