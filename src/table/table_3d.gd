@@ -272,6 +272,8 @@ var _result_mine: HBoxContainer
 var _result_theirs: HBoxContainer
 var _next_button: Button
 var _leave_button: Button
+## Stands up mid-match; hidden while the match-end result card is up.
+var _get_up_button: Button
 var _banner: Label
 var _emote: Label
 var _overlay: PanelContainer
@@ -538,10 +540,23 @@ func _resolve() -> void:
 		lines.append(tilt_line)
 
 	var text := "\n".join(lines)
+	await _after_hand(text)
+
+
+## After a hand that did not end the match: keep the banner, then deal the next hand.
+## The result card is reserved for a win (the opponent is broke) or a loss (the player is).
+func _after_hand(text: String) -> void:
 	if opp_stack <= 0 or player_stack <= 0:
 		_end_match(text)
-	else:
-		_show_result(text, true)
+		return
+	_update_ui()
+	await get_tree().create_timer(1.6).timeout
+	if not is_inside_tree() or _result_panel.visible:
+		return
+	if player_stack <= 0 or opp_stack <= 0:
+		_end_match(text)
+		return
+	_start_hand()
 
 
 func _end_match(prefix: String = "") -> void:
@@ -1681,6 +1696,10 @@ func _build_ui() -> void:
 		action_button.add_theme_constant_override("h_separation", 4)
 		action_button.add_theme_constant_override("icon_max_width", 30)
 
+	# Same idea as odd-even: stand up without waiting for the match to end.
+	_get_up_button = _button(_ui, "일어나기", "dark", _leave, Vector2(130, 48))
+	_get_up_button.position = Vector2(248, 656)
+
 	# Notebook drop-down (toggled from the top-right button).
 	_notebook_panel = _panel(_ui, "panel", Vector2(812, 66))
 	_notebook_panel.custom_minimum_size = Vector2(456, 0)
@@ -1931,6 +1950,14 @@ func _fill_mini_hand(row: HBoxContainer, cards: Array, face_up: bool) -> void:
 func _update_actions() -> void:
 	if not _fold_button:
 		return
+	if _result_panel.visible:
+		for b in [_fold_button, _call_button, _raise_button, _all_in_button]:
+			b.visible = false
+		_raise_less.visible = false
+		_raise_more.visible = false
+		if _get_up_button:
+			_get_up_button.visible = false
+		return
 	var my_turn := phase == Phase.BET and betting != null and not betting.finished and betting.actor == 0
 	var show_actions := phase == Phase.BET or phase == Phase.DEALING
 	for b in [_fold_button, _call_button, _raise_button, _all_in_button]:
@@ -1955,6 +1982,11 @@ func _update_actions() -> void:
 		_turn_label.add_theme_color_override("font_color", COLOR_MUTED)
 	else:
 		_turn_label.text = ""
+	if _get_up_button:
+		# On your turn, or in the brief pause after a hand. Hidden under the match-end card.
+		var can_leave := my_turn or (phase == Phase.RESULT and not _result_panel.visible)
+		_get_up_button.visible = can_leave
+		_get_up_button.disabled = not can_leave
 
 
 func _show_rows() -> void:
@@ -2035,6 +2067,8 @@ func _show_result(text: String, can_continue: bool) -> void:
 	_fill_mini_hand(_result_theirs, opp_hole, showdown)
 	_next_button.visible = can_continue
 	_leave_button.text = "일어나기" if can_continue else "테이블 떠나기"
+	if _get_up_button:
+		_get_up_button.visible = false
 	_result_panel.visible = true
 	_fit_result_panel()
 	# Subclasses refill the card rows after this; fit again once they have.

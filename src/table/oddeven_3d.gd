@@ -29,7 +29,6 @@ var _even_button: Button
 var _bet_less: Button
 var _bet_more: Button
 var _bet_label: Label
-var _stand_button: Button
 var _reveal_label: Label
 var _bowl: Node3D
 var _marbles: Node3D
@@ -181,8 +180,7 @@ func _build_ui() -> void:
 		var pick := _button(_hide_row, "%d개\n%s" % [count, OddEven.parity_name(OddEven.parity_of(count))], variant, _on_hide.bind(count), Vector2(110, 92))
 		pick.add_theme_font_size_override("font_size", 22)
 
-	_stand_button = _button(_ui, "일어나기", "dark", _leave, Vector2(130, 48))
-	_stand_button.position = Vector2(16, 660)
+	_get_up_button.position = Vector2(16, 660)
 
 
 # ---------------------------------------------------------------- round flow
@@ -442,8 +440,8 @@ func _update_actions() -> void:
 	_bet_less.disabled = not guessing or bet <= _min_now()
 	_bet_more.disabled = not guessing or bet >= _max_now()
 	_bet_label.text = "걸 칩 %d" % bet
-	_stand_button.visible = phase != Phase.RESULT
-	_stand_button.disabled = not choosing
+	_get_up_button.visible = phase != Phase.RESULT
+	_get_up_button.disabled = not choosing
 	if guessing:
 		_turn_label.text = "▶ 홀일까, 짝일까? (%d~%d칩)" % [_min_now(), _max_now()]
 		_turn_label.add_theme_color_override("font_color", COLOR_GOLD)
