@@ -5,9 +5,9 @@ extends Node3D
 ## -> flop (3 board cards) -> bet -> turn -> bet -> river -> bet -> showdown.
 ## The button alternates every hand. A dealer deals, turns the board, calls every bet and
 ## pushes the pot. If someone is all in, the dealer runs out the rest of the board.
-## The first time at this table the dealer explains the rules, and for the first
-## GUIDED_HANDS hands it whispers advice. Habits (tells) seen in hands that reach a showdown
-## are written into the player's notebook, so reading monsters becomes a visible skill.
+## The first time at this table the dealer explains the rules. Habits (tells) are never
+## spelled out on screen: the player reads them from how the monster moves. Habits seen in
+## hands that reach a showdown are written into the player's notebook.
 ## A monster that loses big gets tilted: it bluffs more and its face turns red.
 ## Look: the 3D scene renders at 320x180 and is scaled up 4x for pixel art; cards and UI are crisp
 ## pixel-art pieces on top (art from tools/make_table_art.py).
@@ -26,7 +26,6 @@ const TELL_POSES := {"tap": "tap", "lid": "lid", "giggle": "giggle"}
 const EQUITY_SAMPLES := 250
 const WEAK_HAND_EQUITY := 0.45
 const OPPONENT_THINK_TIME := 0.9
-const GUIDED_HANDS := 2
 const TILT_POT := 8
 const POT_HOME := Vector2(0.0, -0.02)
 const PLAYER_PILE := Vector2(-0.3, 0.3)
@@ -112,7 +111,6 @@ const COLOR_BRASS := Color("d4a24c")
 const COLOR_GOLD := Color("f0c66e")
 const COLOR_RED := Color("e2553a")
 const COLOR_DEALER := Color("9fc4b0")
-const COLOR_HINT := Color("9cc7ff")
 const COLOR_PANEL := Color(0.08, 0.067, 0.06, 0.92)
 ## Bundled so Korean text and card suits also render on the web and on phones (no system fonts there).
 const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
@@ -135,7 +133,7 @@ const TUTORIAL_PAGES := [
 	["족보", HAND_RANKS_TEXT],
 	["한 판의 순서", "① 블라인드: 딜러 버튼(D)을 가진 쪽이 1칩, 상대가 2칩을 먼저 겁니다. 버튼은 매 판 넘어갑니다\n② 카드 2장 → 프리플랍 베팅 (버튼이 먼저)\n③ 플랍: 공용 카드 3장 → 베팅\n④ 턴: 1장 더 → 베팅\n⑤ 리버: 마지막 1장 → 베팅\n⑥ 결판. 중간에 누가 포기하면 거기서 끝"],
 	["베팅 버튼", "체크: 칩을 더 걸지 않고 넘기기\n콜: 상대가 올린 만큼 따라가기\n레이즈: 판돈 올리기. 상대는 따라오거나 포기해야 합니다\n폴드: 이번 판 포기. 이미 건 칩만 잃습니다\n올인: 가진 칩 전부. 그러면 남은 공용 카드를 제가 한 번에 깝니다\n\n약한 패라도 크게 올리면 상대가 겁먹고 포기할 수 있어요. 그게 허세입니다."],
-	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 티를 냅니다. 왼쪽 아래 '버릇'을 보세요.\n결판이 나면 그 버릇이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요.\n첫 두 판은 제가 옆에서 귀띔해 드리죠. 행운을 빕니다."],
+	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 몸으로 티를 냅니다. 손, 고개, 어깨를 잘 지켜보세요.\n결판이 나면 그 행동이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요. 행운을 빕니다."],
 ]
 
 var opp: Dictionary
@@ -222,11 +220,7 @@ var _skin := {}
 var _opp_plate_label: Label
 var _mood_label: Label
 var _speech_label: Label
-var _tell_label: Label
-var _tell_panel: PanelContainer
 var _dealer_label: Label
-var _hint_label: Label
-var _hint_panel: PanelContainer
 var _hand_label: Label
 var _my_chips_label: Label
 var _pot_label: Label
@@ -327,7 +321,6 @@ func _start_hand() -> void:
 	_pot_z = POT_HOME.y
 	_reset_pose()
 	_camera_reset()
-	_hint("")
 	var small_name := _seat_name(button)
 	var big_name := _seat_name(1 - button)
 	_deal_say("버튼은 %s. 블라인드 %s %d, %s %d. 카드 나갑니다." % [small_name, small_name, small_blind, big_name, big_blind])
@@ -351,8 +344,6 @@ func _begin_bet_round() -> void:
 	if betting.actor == 1:
 		await get_tree().create_timer(OPPONENT_THINK_TIME).timeout
 		_opponent_turn()
-	else:
-		_guide_bet()
 
 
 func _on_player_action(action: int) -> void:
@@ -366,7 +357,6 @@ func _on_player_action(action: int) -> void:
 		player_raised_weak = true
 	betting.apply(action, amount)
 	_raise_steps = 0
-	_hint("")
 	_after_action(0)
 	if betting.finished:
 		_after_betting()
@@ -396,8 +386,6 @@ func _opponent_turn() -> void:
 	_after_action(1)
 	if betting.finished:
 		_after_betting()
-	else:
-		_guide_bet()
 
 
 ## Shared feedback after either seat acts: dealer call, chip toss, all-in punch.
@@ -448,7 +436,6 @@ func _resolve() -> void:
 	phase = Phase.SHOWDOWN
 	hand_over = true
 	_update_ui()
-	_hint("")
 	var winner := -1
 	var lines: Array[String] = []
 	var showdown := betting.folded < 0
@@ -595,8 +582,6 @@ func _player_raise_size() -> int:
 
 func _show_tell() -> void:
 	var tell := ai.tell_for(opp_plan)
-	_tell_label.text = "버릇 (%s): %s" % [Holdem.STREET_NAMES[street], OpponentAI.tell_text(tell)]
-	_tell_label.visible = true
 	if tell != "":
 		tells_this_hand.append([tell, opp_plan])
 	_play_tell(tell)
@@ -618,48 +603,6 @@ func _update_tilt(winner: int, pot: int) -> String:
 	if ai.tilt < before:
 		return "%s이(가) 조금 진정했다." % opp["name"]
 	return ""
-
-
-# ---------------------------------------------------------------- dealer guidance
-
-func _guided() -> bool:
-	return int(Game.hands_played.get(GAME_ID, 0)) < GUIDED_HANDS
-
-
-func _guide_bet() -> void:
-	if not _guided() or phase != Phase.BET or betting.finished or betting.actor != 0:
-		return
-	var to_call := betting.to_call(0)
-	var made := Holdem.hand_name(player_hole, board)
-	var text := ""
-	if street == Holdem.Street.PREFLOP:
-		if player_equity >= 0.62:
-			text = "좋은 시작 카드예요(%s). 레이즈로 판돈을 키우세요." % Cards.labels(player_hole)
-		elif player_equity >= 0.48:
-			text = ("무난한 카드예요. 체크로 플랍을 공짜로 보거나 작게 레이즈.") if to_call == 0 else ("무난한 카드예요. %d칩 내고 플랍을 보는 것도 괜찮아요." % to_call)
-		elif to_call == 0:
-			text = "약한 카드예요. 체크로 공짜 플랍을 보세요."
-		elif to_call <= small_blind:
-			text = "약하지만 1칩이면 플랍을 볼 수 있어요. 싸니까 콜도 괜찮아요."
-		else:
-			text = "약한 카드에 상대가 올렸어요. 폴드하면 블라인드만 잃어요."
-	else:
-		if player_equity >= 0.7:
-			text = "지금 %s. 강해요! 레이즈로 키우세요." % made
-		elif player_equity >= 0.45:
-			text = ("지금 %s. 체크로 다음 카드를 보세요." % made) if to_call == 0 else ("지금 %s. 콜로 따라가 볼 만해요." % made)
-		elif to_call == 0:
-			text = "아직 맞은 게 없어요(%s). 체크로 넘기거나, 허세 레이즈로 상대를 떠볼 수도 있어요." % made
-		else:
-			text = "맞은 게 없는데 상대가 올렸어요. 버릇이 허세를 가리키면 콜, 아니면 폴드."
-	if not tells_this_hand.is_empty():
-		text += " 방금 본 버릇은 결판까지 가면 수첩에 뜻이 쌓여요."
-	_hint(text)
-
-
-func _hint(text: String) -> void:
-	_hint_label.text = "" if text == "" else "딜러 귀띔 · " + text
-	_hint_panel.visible = text != ""
 
 
 func _show_tutorial() -> void:
@@ -1301,7 +1244,6 @@ func _play_tell(tell: String) -> void:
 			tween.tween_callback(func() -> void: _express(pose, 0.12))
 			tween.tween_callback(_play.bind(sound))
 			tween.tween_interval(0.2)
-	_flash(_tell_panel)
 
 
 func _react(action: int) -> void:
@@ -1604,12 +1546,6 @@ func _build_ui() -> void:
 	_speech_label = _label(bubble, 18, Color("231a24"))
 	_speech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_speech_label.custom_minimum_size = Vector2(368, 0)
-	_tell_panel = _panel(_ui, "panel_dark", Vector2(812, 270))
-	_tell_panel.custom_minimum_size = Vector2(400, 0)
-	_tell_label = _label(_tell_panel, 16, COLOR_GOLD)
-	_tell_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tell_label.custom_minimum_size = Vector2(368, 0)
-	_tell_label.text = "버릇: 아직 아무것도 안 보인다"
 
 	# The dealer's calls, in a box under the dealer on the left.
 	var dealer_box := _panel(_ui, "panel_dark", Vector2(16, 334))
@@ -1651,12 +1587,6 @@ func _build_ui() -> void:
 	_button_tag = _label(me_box, 14, COLOR_MUTED)
 
 	# Dealer's whisper for beginners.
-	_hint_panel = _panel(_ui, "panel", Vector2(270, 500))
-	_hint_panel.custom_minimum_size = Vector2(360, 0)
-	_hint_label = _label(_hint_panel, 16, COLOR_HINT)
-	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint_label.custom_minimum_size = Vector2(330, 0)
-	_hint_panel.visible = false
 
 	# Actions, bottom right: turn line, raise stepper, four big buttons.
 	_turn_label = _label(_ui, 19, COLOR_TEXT)
