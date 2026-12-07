@@ -384,6 +384,9 @@ func _build_ui() -> void:
 
 	var records_button := _button(root, "기록", "dark", _toggle_records, Vector2(110, 46), 17)
 	records_button.position = Vector2(24, 650)
+	if Game.story_seen:
+		var story_button := _button(root, "오프닝", "dark", Game.replay_opening, Vector2(110, 46), 17)
+		story_button.position = Vector2(144, 650)
 	_music_button = _button(root, Game.music_button_text(), "dark", _on_music, Vector2(130, 46), 17)
 	_music_button.position = Vector2(1126, 650)
 

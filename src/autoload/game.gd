@@ -25,6 +25,8 @@ const MUSIC := {
 const MUSIC_DB := {"floor": -11.0, "table": -9.0}
 const SILENT_DB := -60.0
 const META_PATH := "user://meta.cfg"
+const OPENING_SCENE := "res://scenes/opening.tscn"
+const TITLE_SCENE := "res://scenes/title.tscn"
 const REVIVE_CHIPS := 10
 
 ## What a beaten monster does once it joins you. Every skill is one use for the whole run:
@@ -192,6 +194,12 @@ var upgrades := {}
 var best_floor := 1
 var best_chips := START_CHIPS
 var runs := 1
+## The opening story has been watched (or skipped) once; saved with the meta progress.
+var story_seen := false
+## Watching it again from the title screen: it ends back on the title instead of the first floor.
+var opening_replay := false
+## Where save_meta/load_meta read and write (tests point it at a scratch file).
+var meta_path := META_PATH
 ## Off in test and tool runs (headless or --script) so they never read or write the player's save.
 var persist: bool = DisplayServer.get_name() != "headless" and not OS.get_cmdline_args().has("--script")
 var current_opponent_id := ""
@@ -388,14 +396,15 @@ func save_meta() -> void:
 	config.set_value("meta", "notebook", notebook.entries)
 	config.set_value("meta", "tutorial_done", tutorial_done)
 	config.set_value("meta", "hands_played", hands_played)
-	config.save(META_PATH)
+	config.set_value("meta", "story_seen", story_seen)
+	config.save(meta_path)
 
 
 func load_meta() -> void:
 	if not persist:
 		return
 	var config := ConfigFile.new()
-	if config.load(META_PATH) != OK:
+	if config.load(meta_path) != OK:
 		return
 	infamy = config.get_value("meta", "infamy", 0)
 	upgrades = config.get_value("meta", "upgrades", {})
@@ -405,6 +414,7 @@ func load_meta() -> void:
 	notebook.entries = config.get_value("meta", "notebook", {})
 	tutorial_done = config.get_value("meta", "tutorial_done", {})
 	hands_played = config.get_value("meta", "hands_played", {})
+	story_seen = config.get_value("meta", "story_seen", false)
 
 
 func floor_data() -> Dictionary:
@@ -430,7 +440,25 @@ func can_go_up() -> bool:
 ## From the title screen into the first floor.
 func start_game() -> void:
 	has_floor_position = false
+	if OpeningStory.should_play(story_seen):
+		opening_replay = false
+		_switch_to(OPENING_SCENE)
+		return
 	_switch_to(FLOOR_SCENE)
+
+
+## Title screen's rewatch button.
+func replay_opening() -> void:
+	opening_replay = true
+	_switch_to(OPENING_SCENE)
+
+
+## The opening ended or was skipped: remember it, then go on to the first floor (or back to the title).
+func finish_opening() -> void:
+	story_seen = true
+	save_meta()
+	_switch_to(TITLE_SCENE if opening_replay else FLOOR_SCENE)
+	opening_replay = false
 
 
 func go_up() -> void:

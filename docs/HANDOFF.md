@@ -67,6 +67,9 @@ xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3
 # 4층 시안 (주사위를 쌓아서 찍는다)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_floor4.gd -- /workspace/soulstakes_f4_mockups
 
+# 오프닝 시안 (새 게임 START 때 나오는 컷신)
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_opening.gd -- /workspace/soulstakes_opening_mockups
+
 # 5층 시안 (결과를 쌓아서 15장을 찍는다)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_floor5.gd -- /workspace/soulstakes_f5_mockups
 
@@ -76,5 +79,8 @@ godot --headless --path . --export-release "Windows Desktop" /workspace/soulstak
 # 웹(폰) 빌드 — 요청 있을 때만
 GODOT=godot tools/build_web.sh
 ```
+
+오프닝은 새 게임 START에서 한 번만 나오고(`Game.story_seen`, 저장 파일 `meta.cfg`에 기록), 이후에는 건너뛰어요. 타이틀의 "오프닝" 버튼으로 다시 볼 수 있어요.
+컷 그림 6장은 아트 디렉터가 그린 도트입니다. `assets/opening/scene_1.png` ~ `scene_6.png`(320×180)만 교체하면 되고, 코드로 다시 그리지 마세요.
 
 헤드리스/`--script` 실행에서는 저장 파일(`user://meta.cfg`)을 읽고 쓰지 않는다 (`Game.persist`).
