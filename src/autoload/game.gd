@@ -8,6 +8,7 @@ const TABLE_SCENE := "res://scenes/table_3d.tscn"
 const GAME_SCENES := {
 	"holdem": "res://scenes/table_3d.tscn",
 	"oddeven": "res://scenes/oddeven_3d.tscn",
+	"blackjack": "res://scenes/blackjack_3d.tscn",
 }
 const GAME_NAMES := {"holdem": "텍사스 홀덤", "oddeven": "홀짝", "blackjack": "블랙잭", "liar": "라이어 다이스"}
 ## The game each floor plays, floors 1-9 (5 is the rest floor). Floor 10 is a poker boss.
@@ -32,6 +33,18 @@ const COMPANION_SKILLS := {
 	"rat": {"skill": "훔쳐보기", "desc": "상대의 숨긴 것을 하나 훔쳐본다", "charges": 1},
 	"mimic": {"skill": "비상금", "desc": "이번 판에 걸어 두면, 지는 경우 잃은 칩 절반을 돌려준다", "charges": 1},
 	"imp": {"skill": "속삭임", "desc": "상대의 속셈을 귓속말로 알려 준다", "charges": 1},
+	"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 21을 넘겨도 한 번은 무승부로 막아 준다", "charges": 1},
+	"cerberus": {"skill": "냄새", "desc": "상대가 엎은 카드가 큰지 작은지 냄새로 맡는다", "charges": 1},
+}
+## The same companions do something that fits each game. Missing entries fall back to
+## COMPANION_SKILLS. Uses are still shared: one per run, whatever the game.
+const GAME_SKILLS := {
+	"blackjack": {
+		"goblin": {"skill": "계산", "desc": "한 장 더 받으면 터질 확률과, 지금 멈추면 이길 확률을 계산해 준다"},
+		"rat": {"skill": "훔쳐보기", "desc": "상대가 엎은 카드를 훔쳐본다"},
+		"mimic": {"skill": "삼키기", "desc": "방금 받은 카드 한 장을 삼켜 없던 일로 만든다"},
+		"imp": {"skill": "밑장 보기", "desc": "다음에 나올 카드를 귓속말로 알려 준다"},
+	},
 }
 
 ## Permanent upgrades bought with infamy at the altar on floor 1. One cost per level.
@@ -82,6 +95,24 @@ var opponents := {
 		"color": Color(0.85, 0.2, 0.18),
 		"companion": "상대 속셈을 귓속말로 알려 준다",
 	},
+	"armor": {
+		"name": "갑옷 파수꾼",
+		"personality": OpponentAI.Personality.ARMOR,
+		"chips": 84,
+		"bounty": 32,
+		"art": "armor",
+		"color": Color(0.62, 0.66, 0.74),
+		"companion": "방패로 한 번 막아 준다",
+	},
+	"cerberus": {
+		"name": "케르베로스 삼둥이",
+		"personality": OpponentAI.Personality.CERBERUS,
+		"chips": 76,
+		"bounty": 32,
+		"art": "cerberus",
+		"color": Color(0.32, 0.26, 0.3),
+		"companion": "숨긴 것의 냄새를 맡는다",
+	},
 }
 
 ## Floors built so far. The rest of the 40 are in docs/GDD.md.
@@ -90,8 +121,10 @@ const FLOORS := {
 		"intro": ""},
 	2: {"area": "보물 창고", "subtitle": "홀짝 · 몸짓을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["mimic", "imp"], "blinds": [2, 4], "bets": [2, 10],
 		"intro": "2층은 홀짝. 쥔 구슬이 홀인지 짝인지, 몸짓을 보고 맞혀라."},
+	3: {"area": "근위대 병영", "subtitle": "블랙잭 · 21을 넘기지 마라", "bg": "floor3_bg", "cold": false, "opponents": ["armor", "cerberus"], "blinds": [3, 6], "ante": 3,
+		"intro": "3층은 블랙잭. 엎어 둔 카드는 몸짓으로 읽어라."},
 }
-const LAST_BUILT_FLOOR := 2
+const LAST_BUILT_FLOOR := 3
 
 var soul_chips := START_CHIPS
 var floor_number := 1
@@ -215,6 +248,19 @@ func use_companion(id: String) -> bool:
 		return false
 	companion_charges[id] = charges_left(id) - 1
 	return true
+
+
+## A companion's skill name and text for one game (falls back to the shared one).
+func companion_skill(id: String, game_id: String = "") -> Dictionary:
+	var skill: Dictionary = COMPANION_SKILLS.get(id, {"skill": "", "desc": "", "charges": 1}).duplicate()
+	var by_game: Dictionary = GAME_SKILLS.get(game_id, {})
+	skill.merge(by_game.get(id, {}), true)
+	return skill
+
+
+## Blackjack ante for this floor (each side puts this in before the cards).
+func ante() -> int:
+	return int(floor_data().get("ante", floor_number))
 
 
 func floor_game(floor_index: int = -1) -> String:

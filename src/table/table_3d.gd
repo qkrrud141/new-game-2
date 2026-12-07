@@ -552,7 +552,7 @@ func _end_match(prefix: String = "") -> void:
 		_deal_say("%s의 칩이 바닥났습니다. 현상금 %d을(를) 드립니다." % [opp["name"], bounty])
 		_show_banner("완승!", COLOR_GOLD)
 		_count_up_chips(before, player_stack)
-		var skill: Dictionary = Game.COMPANION_SKILLS[opp["id"]]
+		var skill: Dictionary = Game.companion_skill(opp["id"], _game_id())
 		text += "%s의 칩을 모두 땄다!  현상금 +%d  ·  악명 +%d\n%s이(가) 동료가 되었다 · %s: %s" % [
 			opp["name"], bounty, 3 * Game.floor_number, opp["name"], skill["skill"], skill["desc"]]
 		_show_result(text, false)
@@ -1801,7 +1801,7 @@ func _update_companions() -> void:
 	for id in _companion_buttons:
 		var button: Button = _companion_buttons[id]
 		var left := Game.charges_left(id)
-		var skill: Dictionary = Game.COMPANION_SKILLS[id]
+		var skill: Dictionary = Game.companion_skill(id, _game_id())
 		button.visible = left > 0 or (id == "mimic" and _stash_armed)
 		if id == "mimic" and _stash_armed:
 			button.text = "%s · 비상금 걸림" % _companion_short(id)
@@ -1871,6 +1871,8 @@ func _companion_say(id: String, text: String) -> void:
 	var index := Game.companions.find(id)
 	_companion_bubble_label.text = "%s: %s" % [_companion_short(id), text]
 	_companion_bubble.reset_size()
+	# A wrapping label only knows its height after a layout pass, so size the bubble again then.
+	_companion_bubble.call_deferred("reset_size")
 	_companion_bubble.position = Vector2(250, 70 + maxi(index, 0) * 52)
 	_companion_bubble.visible = true
 	_companion_bubble.modulate.a = 1.0
