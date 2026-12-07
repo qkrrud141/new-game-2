@@ -35,6 +35,14 @@ const BASE_FOV := 48.0
 const TABLE_Y := 0.835
 const CHIP_H := 0.014
 const CHIPS_PER_STACK := 6
+## Piles show one chip per soul chip up to PILE_EXACT; past that they grow slower and stop
+## at PILE_MAX chips (12 to a stack) so a rich stack never towers over the board.
+const PILE_EXACT := 90
+const PILE_MAX := 180
+## More companions than this switch the companion bar to two compact columns.
+const COMPANION_ONE_COLUMN := 4
+## The monster's emote never rises into the top bar.
+const EMOTE_MIN_Y := 100.0
 const CHIP_PLAYER := [Color("c23b3b"), Color("e9dcc0")]
 const CHIP_OPP := [Color("3a5ea8"), Color("2e2836")]
 const CHIP_POT := [Color("c23b3b"), Color("3a5ea8"), Color("e9dcc0"), Color("d6a447")]
@@ -193,6 +201,10 @@ var _opp_materials: Array[StandardMaterial3D] = []
 var _pose_target := Vector3.ZERO
 var _pose_now := Vector3.ZERO
 var _pose_shake := 0.0
+## Shaking is a single short burst when an angry or scared pose starts, never a loop.
+const SHAKE_BURST := 0.5
+var _shake_left := 0.0
+var _pose_expr := ""
 var _dealer_model: Node3D
 ## Rigged models (tools/model_shrink/rig.gd): expressions move bones instead of the whole body.
 var _opp_skeleton: Skeleton3D
@@ -266,6 +278,7 @@ var small_blind := 1
 var big_blind := 2
 ## Companion skill buttons, by companion id, and what was used this hand.
 var _companion_buttons := {}
+var _companion_column: GridContainer
 var _companion_bubble: PanelContainer
 var _companion_bubble_label: Label
 var _companion_bubble_tween: Tween
@@ -1132,10 +1145,14 @@ func _load_model(key: String, height: float) -> Node3D:
 	return model
 
 
-func _set_pose(expr: String) -> void:
+func _set_pose(expr: String, burst: bool = true) -> void:
 	if not _opp_model or not POSES.has(expr):
 		return
-	_pose_shake = POSES[expr][1]
+	# A new trembling pose starts one short shake burst; holding or returning to it does not.
+	if expr != _pose_expr and burst and float(POSES[expr][1]) > 0.0:
+		_pose_shake = POSES[expr][1]
+		_shake_left = SHAKE_BURST
+	_pose_expr = expr
 	if not _opp_skeleton:
 		_pose_target = POSES[expr][0]
 		return
@@ -1206,7 +1223,7 @@ func _process(delta: float) -> void:
 		_expression_lock -= delta
 		if _expression_lock <= 0.0:
 			_opp_sprite.texture = _portraits[_base_expression]
-			_set_pose(_base_expression)
+			_set_pose(_base_expression, false)
 		return
 	_blink_timer -= delta
 	if _blink_timer <= 0.0:
@@ -1236,9 +1253,11 @@ func _animate_world(delta: float) -> void:
 	_env.ambient_light_energy = lerpf(0.55, 0.28, _mood)
 	_vignette.modulate.a = lerpf(0.6, 1.0, _mood)
 	_opp_sprite.scale = Vector3(1.0, 1.0 + sin(_time * 2.1) * 0.012, 1.0)
+	_shake_left = maxf(0.0, _shake_left - delta)
+	var shake_now := _pose_shake * minf(1.0, _shake_left / (SHAKE_BURST * 0.4))
 	if _opp_model:
 		_pose_now = _pose_now.lerp(_pose_target, minf(1.0, delta * 9.0))
-		var shake := sin(_time * 38.0) * _pose_shake * 3.0
+		var shake := sin(_time * 38.0) * shake_now * 3.0
 		_opp_model.rotation_degrees = Vector3(
 			_pose_now.x + sin(_time * 1.3) * 1.2,
 			_pose_now.y + sin(_time * 0.55) * 4.0 + shake,
@@ -1255,7 +1274,7 @@ func _animate_world(delta: float) -> void:
 			_bone_now[bone] = now
 			live[bone] = now
 		# Breathing and a restless head, plus a tremble when angry or scared.
-		var tremble := sin(_time * 34.0) * _pose_shake * 4.0
+		var tremble := sin(_time * 34.0) * shake_now * 4.0
 		live["spine"] = live.get("spine", Vector3.ZERO) + Vector3(sin(_time * 2.1) * 1.8, 0, 0)
 		live["head"] = live.get("head", Vector3.ZERO) + Vector3(sin(_time * 1.3) * 2.0, sin(_time * 0.5) * 5.0, tremble)
 		_pose_bones(_opp_skeleton, live)
@@ -1431,7 +1450,7 @@ func _reset_pose() -> void:
 	_base_expression = "angry" if ai.tilt > 0 else "idle"
 	_opp_sprite.texture = _portraits[_base_expression]
 	_expression_lock = 0.0
-	_set_pose(_base_expression)
+	_set_pose(_base_expression, false)
 
 
 func _emote_show(text: String, color: Color) -> void:
@@ -1441,7 +1460,12 @@ func _emote_show(text: String, color: Color) -> void:
 	var head := _screen_of(_opp_sprite.position + Vector3(0.5, 0.38, 0))
 	if _opp_body:
 		head = _screen_of(Vector3(0.55, _opp_height * 0.95, _opp_body.position.z))
-	_emote.position = head - Vector2(0, _emote.size.y)
+	# Keep it below the top bar (name plate with its mood line, music / rules / notebook buttons)
+	# and left of the top-right buttons, even for tall models whose head is near the top.
+	var at := head - Vector2(0, _emote.size.y)
+	at.y = maxf(at.y, EMOTE_MIN_Y)
+	at.x = clampf(at.x, 250.0, 850.0 - _emote.size.x)
+	_emote.position = at
 	_emote.visible = true
 	_emote.pivot_offset = _emote.size * 0.5
 	_emote.scale = Vector2.ONE * 0.4
@@ -1558,6 +1582,7 @@ func _set_pile(node: Node3D, chips: int, at: Vector2, colors: Array) -> void:
 	node.set_meta("colors", colors)
 	for child in node.get_children():
 		child.queue_free()
+	chips = _pile_chips(chips)
 	var per_stack := maxi(CHIPS_PER_STACK, ceili(float(chips) / STACK_SPOTS.size()))
 	var stacks := ceili(float(chips) / per_stack)
 	var noise := 17
@@ -1573,6 +1598,13 @@ func _set_pile(node: Node3D, chips: int, at: Vector2, colors: Array) -> void:
 			var wobble := Vector2(float(noise % 7) - 3.0, float(noise % 5) - 2.0) * 0.0018
 			chip.position = Vector3(spot.x + wobble.x, CHIP_H * (k + 0.5), spot.y + wobble.y)
 			node.add_child(chip)
+
+
+## How many chip meshes to draw for a pile of `chips` (exact while small, capped when rich).
+static func _pile_chips(chips: int) -> int:
+	if chips <= PILE_EXACT:
+		return chips
+	return mini(PILE_MAX, PILE_EXACT + int(sqrt(float(chips - PILE_EXACT)) * 4.0))
 
 
 func _chip_material(color: Color) -> StandardMaterial3D:
@@ -1772,8 +1804,11 @@ func _build_ui() -> void:
 
 	# Actions, bottom right: turn line, raise stepper, four big buttons.
 	_turn_label = _label(_ui, 19, COLOR_TEXT)
-	_turn_label.position = Vector2(660, 560)
-	_turn_label.size = Vector2(330, 40)
+	# Right-aligned so a long line grows left, never under the raise -/+ buttons at x 1000.
+	_turn_label.position = Vector2(470, 560)
+	_turn_label.size = Vector2(520, 40)
+	_turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_turn_label.clip_text = true
 	_turn_label.add_theme_constant_override("outline_size", 8)
 	_turn_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_raise_less = _button(_ui, "−", "dark", _step_raise.bind(-1), Vector2(56, 44))
@@ -1923,16 +1958,26 @@ func _build_ui() -> void:
 
 ## One button per companion down the left side: tap to use its skill (or hear its advice).
 func _build_companion_bar() -> void:
-	var column := _vbox(_ui, 6)
-	column.position = Vector2(16, 70)
+	# Up to four companions: one column of wide buttons. More than four (8 by floor 5):
+	# two columns of compact buttons, so the bar never runs down over the dealer and hand.
+	var compact := Game.companions.size() > COMPANION_ONE_COLUMN
+	_companion_column = GridContainer.new()
+	_companion_column.columns = 2 if compact else 1
+	_companion_column.add_theme_constant_override("h_separation", 6)
+	_companion_column.add_theme_constant_override("v_separation", 6)
+	_companion_column.position = Vector2(16, 70)
+	_ui.add_child(_companion_column)
+	var size := Vector2(184, 40) if compact else Vector2(226, 46)
 	for id in Game.companions:
-		var button := _button(column, "", "dark", _use_companion.bind(id), Vector2(226, 46))
+		var button := _button(_companion_column, "", "dark", _use_companion.bind(id), size)
 		button.icon = load("res://assets/sprites/%s_0.png" % Game.opponents[id]["art"])
 		button.expand_icon = true
-		button.add_theme_constant_override("icon_max_width", 30)
-		button.add_theme_constant_override("h_separation", 8)
-		button.add_theme_font_size_override("font_size", 16)
+		button.add_theme_constant_override("icon_max_width", 26 if compact else 30)
+		button.add_theme_constant_override("h_separation", 6 if compact else 8)
+		button.add_theme_font_size_override("font_size", 14 if compact else 16)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.clip_text = true
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_companion_buttons[id] = button
 	_companion_bubble = PanelContainer.new()
 	_companion_bubble.add_theme_stylebox_override("panel", _skin["bubble"])
@@ -2071,7 +2116,10 @@ func _companion_say(id: String, text: String) -> void:
 	_companion_bubble.reset_size()
 	# A wrapping label only knows its height after a layout pass, so size the bubble again then.
 	_companion_bubble.call_deferred("reset_size")
-	_companion_bubble.position = Vector2(250, 70 + index * 52)
+	var cols := _companion_column.columns
+	var row_h := 46.0 if cols > 1 else 52.0
+	var right := _companion_column.position.x + _companion_column.get_combined_minimum_size().x
+	_companion_bubble.position = Vector2(right + 10, 70 + (index / cols) * row_h)
 	_companion_bubble.visible = true
 	_companion_bubble.modulate.a = 1.0
 	if _companion_bubble_tween and _companion_bubble_tween.is_valid():
