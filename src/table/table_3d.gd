@@ -37,6 +37,22 @@ const CHIP_PLAYER := [Color("c23b3b"), Color("e9dcc0")]
 const CHIP_OPP := [Color("3a5ea8"), Color("2e2836")]
 const CHIP_POT := [Color("c23b3b"), Color("3a5ea8"), Color("e9dcc0"), Color("d6a447")]
 const STACK_SPOTS := [Vector2(0, 0), Vector2(0.074, 0), Vector2(-0.074, 0), Vector2(0.037, -0.062), Vector2(-0.037, -0.062), Vector2(0.037, 0.062), Vector2(-0.037, 0.062), Vector2(0.111, -0.062), Vector2(-0.111, -0.062), Vector2(0.111, 0.062), Vector2(-0.111, 0.062), Vector2(0.148, 0), Vector2(-0.148, 0), Vector2(0, -0.124), Vector2(0, 0.124)]
+const MODEL_HEIGHT := 1.45
+const MODELS := {
+	"goblin": "res://assets/models/goblin.glb",
+	"rat": "res://assets/models/rat.glb",
+	"dealer": "res://assets/models/dealer.glb",
+}
+## Body language for 3D models, which have no faces to swap:
+## [pitch (lean forward), yaw (turn away), roll] in degrees, then shake strength.
+const POSES := {
+	"idle": [Vector3.ZERO, 0.0],
+	"look": [Vector3(3, 40, 0), 0.0],
+	"tap": [Vector3(9, 0, 0), 0.0],
+	"smug": [Vector3(-7, -10, 4), 0.0],
+	"angry": [Vector3(5, 0, 0), 1.0],
+	"worried": [Vector3(-6, 6, -5), 0.35],
+}
 const LAMP_WARM := Color(1.0, 0.8, 0.55)
 const LAMP_HOT := Color(1.0, 0.42, 0.3)
 const TABLE_ART := "res://assets/table/"
@@ -104,6 +120,15 @@ var _view: SubViewport
 var _camera: Camera3D
 var _opp_sprite: Sprite3D
 var _dealer_root: Sprite3D
+## 3D models replace the portraits where one exists (see MODELS). Null otherwise.
+var _opp_body: Node3D
+var _opp_model: Node3D
+var _opp_height := 1.9
+var _opp_materials: Array[StandardMaterial3D] = []
+var _pose_target := Vector3.ZERO
+var _pose_now := Vector3.ZERO
+var _pose_shake := 0.0
+var _dealer_model: Node3D
 var _pot_mesh: Node3D
 var _pot_x := POT_HOME.x
 var _pot_z := POT_HOME.y
@@ -895,6 +920,50 @@ func _build_opponent() -> void:
 	_opp_sprite.modulate = Color(1.0, 0.94, 0.88)
 	_opp_sprite.position = Vector3(0, 1.36, -1.3)
 	_view.add_child(_opp_sprite)
+	if MODELS.has(prefix):
+		_opp_sprite.visible = false
+		# A soft cool light from the player's side, so faces read under the warm lamp.
+		var fill := OmniLight3D.new()
+		fill.position = Vector3(-0.5, 1.7, 0.4)
+		fill.light_color = Color(0.72, 0.82, 1.0)
+		fill.light_energy = 0.8
+		fill.omni_range = 3.6
+		_view.add_child(fill)
+		_opp_body = Node3D.new()
+		_opp_body.position = Vector3(0, 0.3, -1.5)
+		_view.add_child(_opp_body)
+		_opp_model = _load_model(prefix, MODEL_HEIGHT)
+		_opp_body.add_child(_opp_model)
+		_opp_height = MODEL_HEIGHT + 0.3
+		for mesh in _opp_model.find_children("*", "MeshInstance3D", true, false):
+			for surface in (mesh as MeshInstance3D).mesh.get_surface_count():
+				var material := (mesh as MeshInstance3D).mesh.surface_get_material(surface)
+				if material is StandardMaterial3D:
+					var own := (material as StandardMaterial3D).duplicate() as StandardMaterial3D
+					(mesh as MeshInstance3D).set_surface_override_material(surface, own)
+					_opp_materials.append(own)
+
+
+## Loads a model scaled so it stands `height` metres tall with its feet at the origin.
+func _load_model(key: String, height: float) -> Node3D:
+	var model := (load(MODELS[key]) as PackedScene).instantiate() as Node3D
+	var box := AABB()
+	var first := true
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		var local := (mesh as MeshInstance3D).get_aabb()
+		box = local if first else box.merge(local)
+		first = false
+	var size := height / maxf(box.size.y, 0.01)
+	model.scale = Vector3.ONE * size
+	model.position.y = -box.position.y * size
+	return model
+
+
+func _set_pose(expr: String) -> void:
+	if not _opp_model or not POSES.has(expr):
+		return
+	_pose_target = POSES[expr][0]
+	_pose_shake = POSES[expr][1]
 
 
 func _build_dealer() -> void:
@@ -907,6 +976,14 @@ func _build_dealer() -> void:
 	_dealer_root.modulate = Color(0.95, 0.9, 0.86)
 	_dealer_root.position = Vector3(-1.62, 1.34, -1.2)
 	_view.add_child(_dealer_root)
+	if MODELS.has("dealer"):
+		_dealer_root.visible = false
+		var stand := Node3D.new()
+		stand.position = Vector3(-1.62, 0.34, -1.5)
+		stand.rotation_degrees.y = 28.0
+		_view.add_child(stand)
+		_dealer_model = _load_model("dealer", 1.3)
+		stand.add_child(_dealer_model)
 
 
 func _build_sfx() -> void:
@@ -932,6 +1009,7 @@ func _process(delta: float) -> void:
 		_expression_lock -= delta
 		if _expression_lock <= 0.0:
 			_opp_sprite.texture = _portraits[_base_expression]
+			_set_pose(_base_expression)
 		return
 	_blink_timer -= delta
 	if _blink_timer <= 0.0:
@@ -960,6 +1038,18 @@ func _animate_world(delta: float) -> void:
 	_env.ambient_light_energy = lerpf(0.55, 0.28, _mood)
 	_vignette.modulate.a = lerpf(0.6, 1.0, _mood)
 	_opp_sprite.scale = Vector3(1.0, 1.0 + sin(_time * 2.1) * 0.012, 1.0)
+	if _opp_model:
+		_pose_now = _pose_now.lerp(_pose_target, minf(1.0, delta * 9.0))
+		var shake := sin(_time * 38.0) * _pose_shake * 3.0
+		_opp_model.rotation_degrees = Vector3(
+			_pose_now.x + sin(_time * 1.3) * 1.2,
+			_pose_now.y + sin(_time * 0.55) * 4.0 + shake,
+			_pose_now.z + sin(_time * 0.9) * 1.0)
+		var breath := sin(_time * 2.1) * 0.015
+		var base_scale := _opp_model.scale.x
+		_opp_model.scale.y = base_scale * (1.0 + breath)
+	if _dealer_model:
+		_dealer_model.rotation_degrees.y = sin(_time * 0.4) * 3.0
 	for eye in _eyes:
 		var sprite: Sprite3D = eye[0]
 		var wanted := 1.0 if _mood + 0.08 >= eye[2] else 0.0
@@ -974,6 +1064,8 @@ func _animate_world(delta: float) -> void:
 func _express(expr: String, seconds: float) -> void:
 	_opp_sprite.texture = _portraits[expr]
 	_expression_lock = seconds
+	if expr != "blink":
+		_set_pose(expr)
 
 
 func _screen_of(world: Vector3) -> Vector2:
@@ -987,7 +1079,14 @@ func _board_spot(index: int) -> Vector2:
 
 
 func _hole_spot(mine: bool, index: int) -> Vector2:
-	return Vector2(28 + index * 110, 548) if mine else Vector2(574 + index * 70, 232)
+	if mine:
+		return Vector2(28 + index * 110, 548)
+	# With a 3D monster the cards sit by its hand, clear of the face (tells live there).
+	return Vector2(452 + index * 60, 246) if _opp_model else Vector2(574 + index * 70, 232)
+
+
+func _opp_card_size() -> Vector2:
+	return Vector2(54, 74) if _opp_model else Vector2(62, 84)
 
 
 func _make_card_rect(size: Vector2) -> TextureRect:
@@ -1002,6 +1101,8 @@ func _make_card_rect(size: Vector2) -> TextureRect:
 
 
 func _dealer_hand_screen() -> Vector2:
+	if _dealer_model:
+		return _screen_of(Vector3(-1.2, 1.0, -1.0))
 	return _screen_of(_dealer_root.position + Vector3(0.35, -0.25, 0.1))
 
 
@@ -1037,7 +1138,7 @@ func _deal_hole_cards() -> void:
 	_dealer_deal_motion(2)
 	for i in 2:
 		_player_card_rects.append(_fly_card(_card_textures[player_hole[i]], _hole_spot(true, i), Vector2(101, 138), i * 0.22))
-		_opp_card_rects.append(_fly_card(_card_back, _hole_spot(false, i), Vector2(62, 84), 0.11 + i * 0.22))
+		_opp_card_rects.append(_fly_card(_card_back, _hole_spot(false, i), _opp_card_size(), 0.11 + i * 0.22))
 
 
 ## The dealer slides board cards out face down and turns them over one by one.
@@ -1094,11 +1195,15 @@ func _play_tell(tell: String) -> void:
 func _react(action: int) -> void:
 	if action == BettingRound.Action.RAISE or action == BettingRound.Action.ALL_IN:
 		_express("smug", 1.4)
-		_bump(_opp_sprite, 0.06)
+		_bump(_opp_actor(), 0.06)
 	elif action == BettingRound.Action.FOLD:
 		_express("worried", 1.8)
 	else:
-		_bump(_opp_sprite, 0.025)
+		_bump(_opp_actor(), 0.025)
+
+
+func _opp_actor() -> Node3D:
+	return _opp_body if _opp_body else _opp_sprite
 
 
 func _bump(node: Node3D, amount: float) -> void:
@@ -1112,6 +1217,7 @@ func _reset_pose() -> void:
 	_base_expression = "angry" if ai.tilt > 0 else "idle"
 	_opp_sprite.texture = _portraits[_base_expression]
 	_expression_lock = 0.0
+	_set_pose(_base_expression)
 
 
 func _emote_show(text: String, color: Color) -> void:
@@ -1119,6 +1225,8 @@ func _emote_show(text: String, color: Color) -> void:
 	_emote.add_theme_color_override("font_color", color)
 	_emote.reset_size()
 	var head := _screen_of(_opp_sprite.position + Vector3(0.5, 0.38, 0))
+	if _opp_body:
+		head = _screen_of(Vector3(0.55, _opp_height * 0.95, _opp_body.position.z))
 	_emote.position = head - Vector2(0, _emote.size.y)
 	_emote.visible = true
 	_emote.pivot_offset = _emote.size * 0.5
@@ -1140,6 +1248,8 @@ func _update_tilt_visual() -> void:
 	_base_expression = "angry" if ai.tilt > 0 else "idle"
 	var amount := float(ai.tilt) / float(OpponentAI.MAX_TILT)
 	_opp_sprite.modulate = Color(1.0, 0.94, 0.88).lerp(Color(1.0, 0.62, 0.55), amount * 0.8)
+	for material in _opp_materials:
+		material.albedo_color = Color.WHITE.lerp(Color(1.0, 0.55, 0.5), amount * 0.8)
 	var mood := "평온" if ai.tilt == 0 else ("짜증" if ai.tilt == 1 else "폭발 직전")
 	_mood_label.text = "기분: %s %s" % [mood, "▲".repeat(ai.tilt)]
 	_mood_label.add_theme_color_override("font_color", COLOR_MUTED if ai.tilt == 0 else COLOR_RED)
@@ -1148,6 +1258,11 @@ func _update_tilt_visual() -> void:
 func _dealer_deal_motion(times: int) -> void:
 	var idle := load(TABLE_ART + "dealer_idle.png") as Texture2D
 	var deal := load(TABLE_ART + "dealer_deal.png") as Texture2D
+	if _dealer_model:
+		var lean := create_tween()
+		for i in times:
+			lean.tween_property(_dealer_model, "rotation_degrees:x", 8.0, 0.12)
+			lean.tween_property(_dealer_model, "rotation_degrees:x", 0.0, 0.12)
 	var tween := create_tween()
 	for i in times:
 		tween.tween_callback(func() -> void: _dealer_root.texture = deal)
