@@ -120,3 +120,23 @@ GODOT=godot tools/build_web.sh
 | `assets/sfx/notebook_open.ogg` | 버릇 수첩이 열릴 때(버튼·자동 확인) | −3 dB | tick |
 
 원본·재생성: `/workspace/soulstakes_sfx/early_fun/`(README, `_src/gen_early_fun.py`). 라이선스: `assets/sfx/EARLY_FUN_SFX_LICENSES.md`(자체 합성).
+
+### 음악 (이름으로 매핑)
+
+`src/autoload/game.gd`의 `MUSIC_TRACKS`가 이름 → `assets/music/<파일>`을 정한다. 파일이 없으면 `fallback`(예전 곡)으로 돌아가고, 같은 이름으로 파일만 바꾸면 코드 수정 없이 바뀐다. 새 곡은 전부 −16 LUFS(예전보다 2~4 dB 큼)라서 레벨은 작곡가 README 권장값(`MUSIC_DB`: 맵 −13.5, 테이블 −11, 로비 −13.5, 오프닝 −12, 휴식층 −12, 스팅 −10). 임포트 설정(`.ogg.import`): 루프 곡 `loop=true`, `loop_offset=0`, title `bpm=72 beat_count=128`, 1~4층·tension `bpm=96 beat_count=160`, 5층 `bpm=90 beat_count=160`, 오프닝·스팅 `loop=false`.
+
+| 이름 | 파일 | 어디서 | 없을 때 |
+|---|---|---|---|
+| lobby | `title_lobby.ogg` | 타이틀 | floor_theme.ogg |
+| opening | `opening_story.ogg` | 오프닝 컷신(1회, 루프 없음) | floor_theme.ogg |
+| floor1 | `floor1_dungeon.ogg` | 1층(6·10층도) 맵 −13.5 / 홀덤 테이블 −11 | table_base.ogg |
+| floor2 | `floor2_oddeven.ogg` | 2층(7층) 맵 / 홀짝 테이블 | table_base.ogg |
+| floor3 | `floor3_blackjack.ogg` | 3층(8층) 맵 / 블랙잭 테이블 | table_base.ogg |
+| floor4 | `floor4_liarsdice.ogg` | 4층(9층) 맵 / 라이어 다이스 테이블 | table_base.ogg |
+| floor5 | `floor5_rest.ogg` | 5층 휴식층 맵과 게임 화면 | floor_theme.ogg |
+| tension | `tension_layer.ogg` | 상대 칩이 시작의 25% 미만일 때. 1~4층: 테이블 곡과 같은 위치에서 시작해 **−4 dB 아래로 얹기**(페이드 인 0.8초 / 아웃 1.5초). 5층: 1.0초 크로스페이드로 **교체**(몬스터가 없어서 영혼 칩이 앉을 때의 25% 미만일 때) | table_tension.ogg |
+| victory | `victory_sting.ogg` | 승부 완승(결과 카드) — 음악 버스 −12 dB 덕킹 후 1.5초 복귀 | 없음 |
+| defeat | `defeat_sting.ogg` | 영혼 칩이 바닥나 런이 끝날 때 | 없음 |
+
+`Game.set_tension_layer(on)`이 긴장 레이어를 켜고 끈다(테이블은 `_tension_wanted()`, 판돈 정산 뒤 확인). 옛 `set_tension(value)`는 이제 아무것도 안 한다. 스팅은 `Sting` 버스(음악 끄기와 같이 음소거).
+내보낸 exe 점검: `SoulStakes.exe -- --music-check` → 10곡이 어떤 파일을 받았는지 찍고 종료(전부 새 파일이면 exit 0). 원본·재생성: `/workspace/soulstakes_music/`(README, `_src/render.py`), 라이선스 `assets/music/MUSIC_LICENSES.md`.
