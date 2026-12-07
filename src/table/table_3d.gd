@@ -53,6 +53,25 @@ const POSES := {
 	"angry": [Vector3(5, 0, 0), 1.0],
 	"worried": [Vector3(-6, 6, -5), 0.35],
 }
+## Bone poses in degrees (pitch, yaw, roll) on top of REST_POSE. Bones face the model's
+## axes: +X is the character's left, so raising the left arm is +Z roll, the right arm -Z.
+const REST_POSE := {
+	"arm_l": Vector3(0, -32, -34), "forearm_l": Vector3(0, -18, -8),
+	"arm_r": Vector3(0, 32, 34), "forearm_r": Vector3(0, 18, 8),
+}
+const BONE_POSES := {
+	"idle": {},
+	"look": {"head": Vector3(8, 34, 10), "spine": Vector3(0, 8, 0)},
+	"tap": {"arm_r": Vector3(0, 42, 8), "forearm_r": Vector3(0, 12, -42), "head": Vector3(14, -12, 0)},
+	"smug": {"head": Vector3(-14, -12, 10), "spine": Vector3(-7, 0, 0),
+		"arm_l": Vector3(0, -40, 48), "forearm_l": Vector3(0, -60, 40)},
+	"angry": {"head": Vector3(3, 0, 0), "spine": Vector3(6, 0, 0),
+		"arm_l": Vector3(0, -25, 38), "forearm_l": Vector3(0, 0, 42),
+		"arm_r": Vector3(0, 25, -38), "forearm_r": Vector3(0, 0, -42)},
+	"worried": {"head": Vector3(8, 0, -14), "spine": Vector3(-6, 0, 0),
+		"arm_l": Vector3(0, -62, -18), "arm_r": Vector3(0, 62, 18)},
+}
+const DEALER_REACH := {"arm_l": Vector3(0, -70, 6), "forearm_l": Vector3(0, -25, 0), "head": Vector3(10, 14, 0)}
 const LAMP_WARM := Color(1.0, 0.8, 0.55)
 const LAMP_HOT := Color(1.0, 0.42, 0.3)
 const TABLE_ART := "res://assets/table/"
@@ -129,6 +148,13 @@ var _pose_target := Vector3.ZERO
 var _pose_now := Vector3.ZERO
 var _pose_shake := 0.0
 var _dealer_model: Node3D
+## Rigged models (tools/model_shrink/rig.gd): expressions move bones instead of the whole body.
+var _opp_skeleton: Skeleton3D
+var _bone_target := {}
+var _bone_now := {}
+var _bone_speed := 10.0
+var _dealer_skeleton: Skeleton3D
+var _dealer_reach := 0.0
 var _pot_mesh: Node3D
 var _pot_x := POT_HOME.x
 var _pot_z := POT_HOME.y
@@ -935,11 +961,18 @@ func _build_opponent() -> void:
 		_opp_model = _load_model(prefix, MODEL_HEIGHT)
 		_opp_body.add_child(_opp_model)
 		_opp_height = MODEL_HEIGHT + 0.3
+		var skeletons := _opp_model.find_children("*", "Skeleton3D", true, false)
+		if not skeletons.is_empty():
+			_opp_skeleton = skeletons[0]
+			_set_pose("idle")
+			_bone_now = _bone_target.duplicate()
 		for mesh in _opp_model.find_children("*", "MeshInstance3D", true, false):
 			for surface in (mesh as MeshInstance3D).mesh.get_surface_count():
 				var material := (mesh as MeshInstance3D).mesh.surface_get_material(surface)
 				if material is StandardMaterial3D:
 					var own := (material as StandardMaterial3D).duplicate() as StandardMaterial3D
+					own.roughness = 0.95
+					own.metallic_specular = 0.15
 					(mesh as MeshInstance3D).set_surface_override_material(surface, own)
 					_opp_materials.append(own)
 
@@ -962,8 +995,27 @@ func _load_model(key: String, height: float) -> Node3D:
 func _set_pose(expr: String) -> void:
 	if not _opp_model or not POSES.has(expr):
 		return
-	_pose_target = POSES[expr][0]
 	_pose_shake = POSES[expr][1]
+	if not _opp_skeleton:
+		_pose_target = POSES[expr][0]
+		return
+	# Rigged: the body barely leans; arms, head and spine do the acting.
+	_pose_target = POSES[expr][0] * 0.1
+	_bone_target = {"spine": Vector3.ZERO, "head": Vector3.ZERO}
+	for bone in REST_POSE:
+		_bone_target[bone] = REST_POSE[bone]
+	var extra: Dictionary = BONE_POSES.get(expr, {})
+	for bone in extra:
+		_bone_target[bone] = extra[bone]
+	_bone_speed = 22.0 if expr == "tap" else 9.0
+
+
+func _pose_bones(skeleton: Skeleton3D, pose: Dictionary) -> void:
+	for bone in pose:
+		var index := skeleton.find_bone(bone)
+		if index >= 0:
+			var degrees: Vector3 = pose[bone]
+			skeleton.set_bone_pose_rotation(index, Quaternion.from_euler(degrees * (PI / 180.0)))
 
 
 func _build_dealer() -> void:
@@ -984,6 +1036,9 @@ func _build_dealer() -> void:
 		_view.add_child(stand)
 		_dealer_model = _load_model("dealer", 1.3)
 		stand.add_child(_dealer_model)
+		var dealer_bones := _dealer_model.find_children("*", "Skeleton3D", true, false)
+		if not dealer_bones.is_empty():
+			_dealer_skeleton = dealer_bones[0]
 
 
 func _build_sfx() -> void:
@@ -1048,8 +1103,28 @@ func _animate_world(delta: float) -> void:
 		var breath := sin(_time * 2.1) * 0.015
 		var base_scale := _opp_model.scale.x
 		_opp_model.scale.y = base_scale * (1.0 + breath)
+	if _opp_skeleton:
+		var weight := minf(1.0, delta * _bone_speed)
+		var live := {}
+		for bone in _bone_target:
+			var now: Vector3 = _bone_now.get(bone, Vector3.ZERO)
+			now = now.lerp(_bone_target[bone], weight)
+			_bone_now[bone] = now
+			live[bone] = now
+		# Breathing and a restless head, plus a tremble when angry or scared.
+		var tremble := sin(_time * 34.0) * _pose_shake * 4.0
+		live["spine"] = live.get("spine", Vector3.ZERO) + Vector3(sin(_time * 2.1) * 1.8, 0, 0)
+		live["head"] = live.get("head", Vector3.ZERO) + Vector3(sin(_time * 1.3) * 2.0, sin(_time * 0.5) * 5.0, tremble)
+		_pose_bones(_opp_skeleton, live)
 	if _dealer_model:
 		_dealer_model.rotation_degrees.y = sin(_time * 0.4) * 3.0
+	if _dealer_skeleton:
+		var dealer_pose := {"head": Vector3(sin(_time * 0.7) * 3.0, sin(_time * 0.35) * 8.0, 0), "spine": Vector3(sin(_time * 1.9) * 1.2, 0, 0)}
+		for bone in REST_POSE:
+			dealer_pose[bone] = REST_POSE[bone]
+		for bone in DEALER_REACH:
+			dealer_pose[bone] = (dealer_pose.get(bone, Vector3.ZERO) as Vector3).lerp(DEALER_REACH[bone], _dealer_reach)
+		_pose_bones(_dealer_skeleton, dealer_pose)
 	for eye in _eyes:
 		var sprite: Sprite3D = eye[0]
 		var wanted := 1.0 if _mood + 0.08 >= eye[2] else 0.0
@@ -1258,7 +1333,12 @@ func _update_tilt_visual() -> void:
 func _dealer_deal_motion(times: int) -> void:
 	var idle := load(TABLE_ART + "dealer_idle.png") as Texture2D
 	var deal := load(TABLE_ART + "dealer_deal.png") as Texture2D
-	if _dealer_model:
+	if _dealer_skeleton:
+		var reach := create_tween()
+		for i in times:
+			reach.tween_property(self, "_dealer_reach", 1.0, 0.12).set_trans(Tween.TRANS_QUAD)
+			reach.tween_property(self, "_dealer_reach", 0.0, 0.14)
+	elif _dealer_model:
 		var lean := create_tween()
 		for i in times:
 			lean.tween_property(_dealer_model, "rotation_degrees:x", 8.0, 0.12)
