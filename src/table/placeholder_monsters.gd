@@ -9,7 +9,7 @@ class_name PlaceholderMonsters
 ##   gargoyle: "wing_l" / "wing_r" flutter
 ## Remove a monster from here once its real model is in assets/models and Table3D.MODELS.
 
-const ARTS := ["arachne", "gargoyle"]
+const ARTS := []
 
 
 static func has(art: String) -> bool:

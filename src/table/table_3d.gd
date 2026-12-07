@@ -54,6 +54,8 @@ const MODELS := {
 	"imp": "res://assets/models/imp.glb",
 	"armor": "res://assets/models/armor.glb",
 	"cerberus": "res://assets/models/cerberus.glb",
+	"arachne": "res://assets/models/arachne.glb",
+	"gargoyle": "res://assets/models/gargoyle.glb",
 	"dealer": "res://assets/models/dealer.glb",
 }
 ## Body language for 3D models, which have no faces to swap:
