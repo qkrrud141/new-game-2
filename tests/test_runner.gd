@@ -481,9 +481,9 @@ func test_growth_companions_and_stakes() -> bool:
 	check(not game.persist, "tests never touch the save file")
 	game.upgrades = {}
 	game.game_over()
-	check_eq(game.blinds(), [1, 2], "floor 1 blinds")
+	check_eq(game.blinds(), [2, 4], "floor 1 blinds")
 	game.floor_number = 2
-	check_eq(game.blinds(), [2, 4], "floor 2 blinds double")
+	check_eq(game.blinds(), [4, 8], "floor 2 blinds double")
 	check(game.opponent("mimic")["chips"] > game.opponent("goblin")["chips"] * 2, "floor 2 monsters are richer")
 	game.floor_number = 1
 	# Beating a monster: it joins, pays a bounty and earns infamy.

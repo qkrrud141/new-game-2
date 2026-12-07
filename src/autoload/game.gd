@@ -161,13 +161,13 @@ var opponents := {
 
 ## Floors built so far. The rest of the 40 are in docs/GDD.md.
 const FLOORS := {
-	1: {"area": "지하 감옥", "subtitle": "규칙을 배우는 곳", "bg": "floor1_bg", "cold": false, "opponents": ["goblin", "rat"], "blinds": [1, 2],
+	1: {"area": "지하 감옥", "subtitle": "규칙을 배우는 곳", "bg": "floor1_bg", "cold": false, "opponents": ["goblin", "rat"], "blinds": [2, 4],
 		"intro": ""},
-	2: {"area": "보물 창고", "subtitle": "홀짝 · 몸짓을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["mimic", "imp"], "blinds": [2, 4], "bets": [2, 10],
+	2: {"area": "보물 창고", "subtitle": "홀짝 · 몸짓을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["mimic", "imp"], "blinds": [4, 8], "bets": [5, 12],
 		"intro": "2층은 홀짝. 쥔 구슬이 홀인지 짝인지, 몸짓을 보고 맞혀라."},
-	3: {"area": "근위대 병영", "subtitle": "블랙잭 · 21을 넘기지 마라", "bg": "floor3_bg", "cold": false, "opponents": ["armor", "cerberus"], "blinds": [3, 6], "ante": 3,
+	3: {"area": "근위대 병영", "subtitle": "블랙잭 · 21을 넘기지 마라", "bg": "floor3_bg", "cold": false, "opponents": ["armor", "cerberus"], "blinds": [6, 12], "ante": 8,
 		"intro": "3층은 블랙잭. 엎어 둔 카드는 몸짓으로 읽어라."},
-	4: {"area": "금서 서고", "subtitle": "라이어 다이스 · 거짓 선언을 가려내라", "bg": "floor4_bg", "cold": false, "opponents": ["arachne", "gargoyle"], "blinds": [4, 8], "ante": 4,
+	4: {"area": "금서 서고", "subtitle": "라이어 다이스 · 거짓 선언을 가려내라", "bg": "floor4_bg", "cold": false, "opponents": ["arachne", "gargoyle"], "blinds": [8, 16], "ante": 10,
 		"intro": "4층은 라이어 다이스. 선언이 진짜인지, 몸짓을 보고 가려내라."},
 	5: {"area": "마왕군 오락실", "subtitle": "휴식층 · 한 판 최대 5칩", "bg": "floor5_bg", "cold": false, "opponents": [], "rest": true,
 		"intro": "5층은 휴식층. 경마, 슬롯, 대소 주사위, 복권을 가볍게 한 판씩."},
