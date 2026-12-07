@@ -128,6 +128,35 @@ func _initialize() -> void:
 	await _seconds(1.5)
 	_check(current_scene != null and current_scene.name == "Floor2D", "standing up returns to the floor")
 
+	# Climb again: beat floor 2, take the stairs to floor 3 and play blackjack.
+	for id in game.floor_opponents():
+		game.defeated[id] = true
+	change_scene_to_file("res://scenes/floor_2d.tscn")
+	await _seconds(1.0)
+	root.push_input(stairs_tap, true)
+	for i in 30:
+		await _seconds(0.5)
+		if game.floor_number == 3 and current_scene != null and current_scene.name == "Floor2D" and current_scene.tables.size() > 0:
+			break
+	await _seconds(1.0)
+	_check(game.floor_number == 3, "tapping the open stairs climbs to floor 3")
+	_check(current_scene != null and current_scene.tables.has("armor") and current_scene.tables.has("cerberus"), "floor 3 has the armor and the cerberus")
+	game.soul_chips = maxi(game.soul_chips, 40)
+	game.enter_table("armor", Vector2(224, 118))
+	await _seconds(1.5)
+	_check(current_scene != null and current_scene.name == "Blackjack3D" and current_scene.opp["id"] == "armor", "floor 3 opens the blackjack table with the armor")
+	var blackjack: Node = current_scene
+	_check(blackjack._overlay.visible, "the dealer explains blackjack the first time")
+	blackjack._overlay_skip.pressed.emit()
+	var chips: int = blackjack.player_stack + blackjack.opp_stack
+	var bj_hands := await _play_blackjack(rng, blackjack, 6)
+	_check(bj_hands >= 3, "played several blackjack hands (%d)" % bj_hands)
+	_check(blackjack.player_stack + blackjack.opp_stack == chips, "blackjack only moves chips between the two")
+	if blackjack._leave_button.visible:
+		blackjack._leave_button.pressed.emit()
+	await _seconds(1.5)
+	_check(current_scene != null and current_scene.name == "Floor2D", "leaving blackjack returns to the floor")
+
 	print("SMOKE done, %d failed checks" % failed)
 	quit(1 if failed > 0 else 0)
 
@@ -156,6 +185,39 @@ func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 		options[rng.randi_range(0, options.size() - 1)].pressed.emit()
 	print("SMOKE most board cards seen in a hand: %d" % max_board)
 	_check(max_board >= 3, "the dealer turned over the flop at least once")
+	return resolved
+
+
+## Plays blackjack hands with random choices until `count` hands are done or the match ends.
+func _play_blackjack(rng: RandomNumberGenerator, table: Node, count: int) -> int:
+	var resolved := 0
+	var used := {}
+	for i in 1200:
+		await create_timer(0.05).timeout
+		if table._result_panel.visible:
+			resolved += 1
+			if resolved >= count or not table._next_button.visible:
+				break
+			await _seconds(0.3)
+			table._next_button.pressed.emit()
+			continue
+		if table.turn == table.Turn.ANSWER and table._answer_bar.visible:
+			used["answer"] = true
+			(table._take_button if rng.randf() < 0.6 else table._give_up_button).pressed.emit()
+			continue
+		if not table._player_can_act():
+			continue
+		var options: Array = []
+		for button in [table._hit_button, table._hit_button, table._stand_button, table._stand_button, table._double_button, table._surrender_button]:
+			if not button.disabled:
+				options.append(button)
+		if options.is_empty():
+			continue
+		var pick: Button = options[rng.randi_range(0, options.size() - 1)]
+		used[pick.text.get_slice("\n", 0)] = true
+		pick.pressed.emit()
+	print("SMOKE blackjack moves used: %s" % [used.keys()])
+	_check(used.has("히트") and used.has("스탠드"), "hit and stand both worked")
 	return resolved
 
 

@@ -39,6 +39,11 @@ func _initialize() -> void:
 		"test_growth_infamy_upgrades",
 		"test_odd_even_tells_and_reads",
 		"test_odd_even_floor_setup",
+		"test_blackjack_totals",
+		"test_blackjack_compare_and_costs",
+		"test_blackjack_monster_reads",
+		"test_blackjack_tells",
+		"test_blackjack_floor_setup",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -605,4 +610,156 @@ func test_odd_even_floor_setup() -> bool:
 	notebook.record_parity("mimic", "lid", OddEven.ODD)
 	notebook.record_parity("mimic", "lid", OddEven.EVEN)
 	check_eq(notebook.summary("mimic"), ["뚜껑 덜컥 3번 → 홀 2 · 짝 1"], "the notebook writes odd and even counts")
+	return true
+
+
+func _bj(ranks: Array) -> Array:
+	var out := []
+	for i in ranks.size():
+		out.append(Cards.make(ranks[i], i % 4))
+	return out
+
+
+func test_blackjack_totals() -> bool:
+	check_eq(Blackjack.total(_bj([13, 7])), 17, "K+7 is 17")
+	check_eq(Blackjack.total(_bj([14, 6])), 17, "A+6 is soft 17")
+	check(Blackjack.is_soft(_bj([14, 6])), "A+6 is soft")
+	check_eq(Blackjack.total(_bj([14, 6, 10])), 17, "A+6+10: the ace drops to 1")
+	check(not Blackjack.is_soft(_bj([14, 6, 10])), "and is no longer soft")
+	check_eq(Blackjack.total(_bj([14, 14, 9])), 21, "A+A+9 is 21")
+	check(Blackjack.is_natural(_bj([14, 12])), "A+Q is a natural")
+	check(not Blackjack.is_natural(_bj([7, 7, 7])), "7+7+7 is 21 but not a natural")
+	check(Blackjack.is_bust(_bj([10, 6, 9])), "25 busts")
+	check_eq(Blackjack.hand_text(_bj([14, 13])), "블랙잭", "natural name")
+	check_eq(Blackjack.hand_text(_bj([14, 5])), "소프트 16", "soft name")
+	check_eq(Blackjack.hand_text(_bj([10, 6, 9])), "25 버스트", "bust name")
+	# Stacked cards come out first, then the shuffled deck; peek shows the next one.
+	var game := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 1), 2)
+	game.stacked = [Cards.make(9, 0), Cards.make(3, 1)]
+	check_eq(game.peek_next(), Cards.make(9, 0), "peek shows the stacked card")
+	check_eq(game.draw(), Cards.make(9, 0), "draw takes it")
+	check_eq(game.draw(), Cards.make(3, 1), "then the next stacked card")
+	var seen := {}
+	for i in 52:
+		seen[game.peek_next()] = true
+		check_eq(game.draw(), game.deck[i], "after the stack the deck deals in order")
+	check_eq(seen.size(), 52, "a fresh deck has 52 different cards")
+	return true
+
+
+func test_blackjack_compare_and_costs() -> bool:
+	check_eq(Blackjack.compare(_bj([10, 9]), _bj([10, 8])), 1, "19 beats 18")
+	check_eq(Blackjack.compare(_bj([10, 8]), _bj([9, 9])), 0, "18 pushes 18")
+	check_eq(Blackjack.compare(_bj([10, 6, 9]), _bj([2, 3])), -1, "a bust loses to anything")
+	check_eq(Blackjack.compare(_bj([10, 6, 9]), _bj([10, 5, 9])), 0, "both bust is a push")
+	check_eq(Blackjack.compare(_bj([14, 13]), _bj([7, 7, 7])), 1, "a natural beats a three-card 21")
+	check_eq(Blackjack.compare(_bj([7, 7, 7]), _bj([14, 13])), -1, "and loses to one the other way")
+	check_eq(Blackjack.surrender_cost(3), 2, "surrendering 3 costs 2 (rounded up)")
+	check_eq(Blackjack.surrender_cost(6), 3, "surrendering a doubled 6 costs 3")
+	check_eq(Blackjack.plan_for_final(_bj([5, 6, 3])), OpponentAI.Plan.BLUFF, "doubling into 14 is a bluff")
+	check_eq(Blackjack.plan_for_final(_bj([5, 6, 9])), OpponentAI.Plan.STRONG, "doubling into 20 is strong")
+	check(Blackjack.strength(_bj([10, 10])) > Blackjack.strength(_bj([10, 6])), "20 is stronger than 16")
+	return true
+
+
+func test_blackjack_monster_reads() -> bool:
+	var game := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 3), 4)
+	check(is_equal_approx(game.stand_line(), 17.0), "the monster assumes players stop at 17")
+	for i in 6:
+		game.learn_showdown(_bj([10, 4]), false)
+	check(game.stand_line() < 16.0, "a player who stops on 14 gets read (%.1f)" % game.stand_line())
+	check_eq(game.read_kind("stand"), "read_stand", "and the monster says so")
+	# With the low stand line the monster stops on a lower total against a face-down card.
+	var guess := game.estimate_player([], 1, true)
+	check(guess < 16.0, "it expects a low total from a stopped hand (%.1f)" % guess)
+	check(not game.should_hit(_bj([10, 7]), guess), "the careful armor stands on 17")
+	check(game.should_hit(_bj([10, 4]), guess), "and hits 14")
+	# Bluffed doubles make it take doubles more often.
+	var fresh := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 5), 6)
+	var before := fresh.double_bluff_rate(0.5)
+	for i in 4:
+		fresh.learn_showdown(_bj([10, 3]), true)
+	check(fresh.double_bluff_rate(0.5) > before + 0.2, "bluffed doubles get remembered (%.2f > %.2f)" % [fresh.double_bluff_rate(0.5), before])
+	check_eq(fresh.read_kind("answer"), "read_double", "and it says it read them")
+	var takes_fresh := 0
+	var takes_read := 0
+	var calm := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 7), 8)
+	for i in 300:
+		calm.surrender_streak = 0
+		fresh.surrender_streak = 0
+		if calm.answer_double(_bj([10, 5]), 0.2):
+			takes_fresh += 1
+		if fresh.answer_double(_bj([10, 5]), 0.2):
+			takes_read += 1
+	check(takes_read > takes_fresh, "a read monster takes more doubles on 15 (%d vs %d)" % [takes_read, takes_fresh])
+	# A player who surrenders to doubles gets bluff-doubled more.
+	var timid := Blackjack.new(OpponentAI.new(OpponentAI.Personality.CERBERUS, "c", 9), 10)
+	var bold := Blackjack.new(OpponentAI.new(OpponentAI.Personality.CERBERUS, "c", 9), 10)
+	for i in 5:
+		timid.learn_answer(true)
+		bold.learn_answer(false)
+	check_eq(timid.read_kind("double"), "read_scared", "it notices a player who folds to doubles")
+	var bluffs_timid := 0
+	var bluffs_bold := 0
+	for i in 400:
+		if timid.wants_double(_bj([10, 4]), OpponentAI.Plan.BLUFF):
+			bluffs_timid += 1
+		if bold.wants_double(_bj([10, 4]), OpponentAI.Plan.BLUFF):
+			bluffs_bold += 1
+	check(bluffs_timid > bluffs_bold, "and bluff-doubles them more (%d vs %d)" % [bluffs_timid, bluffs_bold])
+	check(not timid.wants_double(_bj([10, 4, 2]), OpponentAI.Plan.STRONG), "doubling is only on the first two cards")
+	# The bold cerberus chases more than the careful armor.
+	var armor_hits := 0
+	var pup_hits := 0
+	var armor := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 11), 12)
+	for i in 400:
+		if armor.should_hit(_bj([10, 7]), 19.5):
+			armor_hits += 1
+		if timid.should_hit(_bj([10, 7]), 19.5):
+			pup_hits += 1
+	check(pup_hits > armor_hits, "cerberus chases a 17 harder than the armor (%d vs %d)" % [pup_hits, armor_hits])
+	return true
+
+
+func test_blackjack_tells() -> bool:
+	var armor := OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 13)
+	var pup := OpponentAI.new(OpponentAI.Personality.CERBERUS, "c", 14)
+	var helmet_bluff := 0
+	var helmet_strong := 0
+	var wag_strong := 0
+	var wag_bluff := 0
+	for i in 1000:
+		if armor.tell_for(OpponentAI.Plan.BLUFF) == "helmet":
+			helmet_bluff += 1
+		if armor.tell_for(OpponentAI.Plan.STRONG) == "helmet":
+			helmet_strong += 1
+		if pup.tell_for(OpponentAI.Plan.STRONG) == "wag":
+			wag_strong += 1
+		if pup.tell_for(OpponentAI.Plan.BLUFF) == "wag":
+			wag_bluff += 1
+	check(helmet_bluff > 600 and helmet_strong < 250, "the helmet hops on a bluff (%d vs %d)" % [helmet_bluff, helmet_strong])
+	check(wag_strong > 600 and wag_bluff < 250, "the tail wags on a strong hand (%d vs %d)" % [wag_strong, wag_bluff])
+	for kind in ["greet", "hit", "read_double", "read_scared", "read_stand"]:
+		check(armor.line_for(kind) != "" and pup.line_for(kind) != "", "both have a %s line" % kind)
+	return true
+
+
+func test_blackjack_floor_setup() -> bool:
+	var game: Node = root.get_node("Game")
+	check(game.GAME_SCENES.has("blackjack") and ResourceLoader.exists(game.GAME_SCENES["blackjack"]), "blackjack has a table scene")
+	var floor3: Dictionary = game.FLOORS[3]
+	check_eq(floor3["opponents"], ["armor", "cerberus"], "floor 3 has the armor and the cerberus")
+	for id in floor3["opponents"]:
+		check(game.opponents.has(id), "%s is a known opponent" % id)
+		check(game.COMPANION_SKILLS.has(id), "%s can join as a companion" % id)
+	check(game.LAST_BUILT_FLOOR >= 3, "floor 3 is built")
+	for id in ["goblin", "rat", "mimic", "imp"]:
+		var skill: Dictionary = game.companion_skill(id, "blackjack")
+		check_eq(skill["desc"], game.GAME_SKILLS["blackjack"][id]["desc"], "%s has a blackjack ability (%s)" % [id, skill["skill"]])
+		check(skill["desc"] != game.companion_skill(id, "holdem")["desc"], "%s's blackjack ability differs from poker" % id)
+		check_eq(skill["charges"], 1, "%s's ability works once per run" % id)
+	check_eq(game.companion_skill("rat", "")["skill"], game.COMPANION_SKILLS["rat"]["skill"], "other games keep the old abilities")
+	var notebook := TellNotebook.new()
+	notebook.record("armor", "helmet", OpponentAI.Plan.BLUFF)
+	check(notebook.summary("armor")[0].begins_with("투구 들썩 1번"), "the notebook writes the helmet habit")
 	return true

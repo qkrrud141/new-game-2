@@ -8,6 +8,7 @@ Soul Stakes (마왕성의 도박사): 마왕성 40층을 도박으로 올라가�
 - 첫 화면: 3D 테이블에 캐릭터 5명, 픽셀 로고, START 글자 버튼, 기록 패널 (`src/ui/title_screen.gd`)
 - 1층 홀덤 (고블린, 쥐) — `src/table/table_3d.gd` (공용 테이블 씬, 다른 게임이 상속)
 - 2층 홀짝 (미믹, 임프) — `src/table/oddeven_3d.gd`, 규칙/AI는 `src/core/odd_even.gd`
+- 3층 블랙잭 (갑옷 파수꾼, 케르베로스 삼둥이) — `src/table/blackjack_3d.gd`, 규칙/AI는 `src/core/blackjack.gd`. **시안 단계**: 화면 승인 전, 몬스터 3D는 임시 모형(`src/table/placeholder_monsters.gd`), 2D/초상화도 임시(`tools/make_floor3_art.py`)
 - 층 화면 2D 픽셀 (`src/explore/floor_2d.gd`), 계단, 따라다니는 동료, 1층 악명 제단
 - 성장: 현상금, 층별 판돈, 악명 영구 강화(저장), 동료 능력(런 전체에서 한 번씩만)
 - 3D 캐릭터: 사용자가 Tripo로 뽑은 GLB를 `tools/model_shrink`로 줄이고 뼈대를 넣어 `assets/models/`에 둠
@@ -19,7 +20,7 @@ Soul Stakes (마왕성의 도박사): 마왕성 40층을 도박으로 올라가�
 |---|---|
 | 1 | 홀덤 (완료) |
 | 2 | 홀짝 (완료) |
-| 3 | **블랙잭** ← 다음 작업 |
+| 3 | **블랙잭** (시안, 화면 승인 대기 · 브랜치 `floor3-blackjack`) |
 | 4 | 라이어 다이스 |
 | 5 | 휴식층: 경마, 슬롯, 대소 주사위, 스크래치 복권. 영혼 칩을 조금씩 건다(한 판 최대 금액 제한) |
 | 6~9 | 1~4층 게임 순서 반복, 더 센 몬스터 |
@@ -53,8 +54,12 @@ godot --headless --path . --script res://tests/smoke_play.gd
 # 스크린샷 (리눅스 가상 화면)
 xvfb-run godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot.gd
 
-# 아트/음악 다시 만들기
+# 아트/음악 다시 만들기 (주의: 전부 다시 돌리면 기존 PNG가 바이트 단위로 바뀐다. 필요한 것만)
 python3 tools/make_sprites.py && python3 tools/make_table_art.py && python3 tools/make_title_art.py && python3 tools/make_music.py
+python3 tools/make_floor3_art.py   # 3층 배경, 갑옷/케르베로스 2D와 임시 초상화만
+
+# 3층 시안 스크린샷 (덱을 쌓아서 같은 장면을 찍는다)
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_floor3.gd -- /workspace/soulstakes_f3_mockups
 
 # 윈도우 exe (export_presets.cfg의 "Windows Desktop", windows 템플릿 필요)
 godot --headless --path . --export-release "Windows Desktop" build/windows/SoulStakes.exe
