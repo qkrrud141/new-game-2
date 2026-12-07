@@ -134,11 +134,15 @@ const SFX := {
 
 const HAND_RANKS_TEXT := "센 순서 (내 카드 2장 + 바닥 5장 중 가장 좋은 5장)\n1. 스트레이트 플러시   ♠5 ♠6 ♠7 ♠8 ♠9\n2. 포카드   ♠9 ♥9 ♦9 ♣9\n3. 풀하우스   ♠9 ♥9 ♦9 + ♣4 ♠4\n4. 플러시   같은 무늬 5장\n5. 스트레이트   ♠5 ♥6 ♦7 ♣8 ♠9\n6. 트리플   ♠9 ♥9 ♦9\n7. 투페어   ♠9 ♥9 + ♦4 ♣4\n8. 원페어   ♠K ♥K\n9. 하이카드   아무것도 없을 때 높은 카드"
 
+## Rules / tutorial card text area (it scrolls when a page is taller than this).
+const OVERLAY_BODY_SIZE := Vector2(700, 330)
+const OVERLAY_BODY_FONT := 19
+
 const TUTORIAL_PAGES := [
 	["어서 오세요, 도전자", "이 성에서는 칼 대신 칩으로 싸웁니다.\n오른쪽 위 '내 영혼 칩'이 당신의 목숨이에요. 0이 되면 끝입니다.\n상대의 칩을 모두 따면 그 몬스터는 당신 편이 됩니다."],
 	["텍사스 홀덤", "각자 카드 2장을 받습니다. 이건 나만 봅니다.\n테이블 가운데에 제가 공용 카드 5장을 차례로 깝니다. 둘 다 같이 쓰는 카드예요.\n결판 때 내 2장과 공용 5장, 모두 7장 중 가장 좋은 5장으로 겨룹니다."],
 	["족보", HAND_RANKS_TEXT],
-	["한 판의 순서", "① 블라인드: 한쪽이 1칩, 다른 쪽이 2칩을 먼저 겁니다. 매 판 서로 바뀝니다\n② 카드 2장 → 프리플랍 베팅 (1칩 낸 쪽이 먼저)\n③ 플랍: 공용 카드 3장 → 베팅\n④ 턴: 1장 더 → 베팅\n⑤ 리버: 마지막 1장 → 베팅\n⑥ 결판. 중간에 누가 포기하면 거기서 끝"],
+	["한 판의 순서", "① 블라인드: 한쪽이 %d칩, 다른 쪽이 %d칩을 먼저 겁니다. 매 판 서로 바뀝니다\n② 카드 2장 → 프리플랍 베팅 (%d칩 낸 쪽이 먼저)\n③ 플랍: 공용 카드 3장 → 베팅\n④ 턴: 1장 더 → 베팅\n⑤ 리버: 마지막 1장 → 베팅\n⑥ 결판. 중간에 누가 포기하면 거기서 끝"],
 	["베팅 버튼", "체크: 칩을 더 걸지 않고 넘기기\n콜: 상대가 올린 만큼 따라가기\n레이즈: 판돈 올리기. 상대는 따라오거나 포기해야 합니다\n폴드: 이번 판 포기. 이미 건 칩만 잃습니다\n올인: 가진 칩 전부. 그러면 남은 공용 카드를 제가 한 번에 깝니다\n\n약한 패라도 크게 올리면 상대가 겁먹고 포기할 수 있어요. 그게 허세입니다."],
 	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 몸으로 티를 냅니다. 손, 고개, 어깨를 잘 지켜보세요.\n결판이 나면 그 행동이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요. 행운을 빕니다."],
 ]
@@ -291,6 +295,15 @@ var _overlay_title: Label
 var _overlay_body: Label
 var _overlay_next: Button
 var _overlay_skip: Button
+## Rules / tutorial card internals: the scrolling body, page buttons and the close button.
+var _overlay_card: PanelContainer
+var _overlay_scroll: ScrollContainer
+var _overlay_prev: Button
+var _overlay_close: Button
+var _overlay_page_label: Label
+## The rules text split into pages that fit the card (rules mode only).
+var _rules_pages: Array[String] = []
+var _rules_page := 0
 var _rules_button: Button
 var _last_banner := ""
 var _last_banner_color := Color.WHITE
@@ -676,7 +689,9 @@ func _game_title() -> String:
 
 
 func _tutorial_pages() -> Array:
-	return TUTORIAL_PAGES
+	var pages := TUTORIAL_PAGES.duplicate(true)
+	pages[3][1] = String(pages[3][1]) % [small_blind, big_blind, small_blind]
+	return pages
 
 
 func _rules_title() -> String:
@@ -684,7 +699,7 @@ func _rules_title() -> String:
 
 
 func _rules_text() -> String:
-	return HAND_RANKS_TEXT + "\n\n" + TUTORIAL_PAGES[3][1]
+	return HAND_RANKS_TEXT + "\n\n" + _tutorial_pages()[3][1]
 
 
 ## Chips in the middle of the table right now.
@@ -706,15 +721,22 @@ func _render_tutorial_page() -> void:
 	var pages := _tutorial_pages()
 	var page: Array = pages[_tutorial_page]
 	_overlay_title.text = "딜러의 설명 %d/%d · %s" % [_tutorial_page + 1, pages.size(), page[0]]
-	_overlay_body.text = page[1]
-	_overlay_next.text = "시작하기" if _tutorial_page == pages.size() - 1 else "다음"
+	_set_overlay_body(page[1])
+	_overlay_next.text = "시작하기" if _tutorial_page == pages.size() - 1 else "다음 ▶"
 	_overlay_skip.visible = _tutorial_page < pages.size() - 1
+	_overlay_prev.visible = _tutorial_page > 0
+	_overlay_close.visible = false
+	_overlay_page_label.visible = false
 
 
 func _on_overlay_next() -> void:
 	_play("tick")
 	if _rules_only:
-		_overlay.visible = false
+		if _rules_page < _rules_pages.size() - 1:
+			_rules_page += 1
+			_render_rules_page()
+		else:
+			_close_overlay()
 		return
 	if _tutorial_page < _tutorial_pages().size() - 1:
 		_tutorial_page += 1
@@ -723,10 +745,26 @@ func _on_overlay_next() -> void:
 		_finish_tutorial()
 
 
+func _on_overlay_prev() -> void:
+	_play("tick")
+	if _rules_only:
+		_rules_page = maxi(_rules_page - 1, 0)
+		_render_rules_page()
+	else:
+		_tutorial_page = maxi(_tutorial_page - 1, 0)
+		_render_tutorial_page()
+
+
 func _finish_tutorial() -> void:
 	_overlay.visible = false
 	Game.tutorial_done[_game_id()] = true
 	_start_hand()
+
+
+func _close_overlay() -> void:
+	if not _rules_only:
+		return
+	_overlay.visible = false
 
 
 func _on_rules_pressed() -> void:
@@ -734,11 +772,51 @@ func _on_rules_pressed() -> void:
 	if phase == Phase.TUTORIAL:
 		return
 	_rules_only = true
-	_overlay_title.text = _rules_title()
-	_overlay_body.text = _rules_text()
-	_overlay_next.text = "닫기"
-	_overlay_skip.visible = false
+	_rules_pages = _paginate(_rules_text())
+	_rules_page = 0
+	_render_rules_page()
 	_overlay.visible = true
+
+
+func _render_rules_page() -> void:
+	var count := _rules_pages.size()
+	_overlay_title.text = _rules_title()
+	_set_overlay_body(_rules_pages[_rules_page])
+	_overlay_page_label.text = "%d / %d" % [_rules_page + 1, count]
+	_overlay_page_label.visible = count > 1
+	_overlay_prev.visible = _rules_page > 0
+	_overlay_next.visible = true
+	_overlay_next.text = "다음 ▶" if _rules_page < count - 1 else "닫기"
+	_overlay_skip.visible = false
+	_overlay_close.visible = _rules_page < count - 1
+
+
+func _set_overlay_body(text: String) -> void:
+	_overlay_body.text = text
+	_overlay_scroll.scroll_vertical = 0
+
+
+## Splits long rules text into pages at blank lines so each page fits the card without
+## scrolling (a single section taller than the card still scrolls inside its page).
+func _paginate(text: String) -> Array[String]:
+	var pages: Array[String] = []
+	var current := ""
+	for section in text.split("\n\n"):
+		var candidate := section if current == "" else current + "\n\n" + section
+		if current != "" and _text_height(candidate) > OVERLAY_BODY_SIZE.y:
+			pages.append(current)
+			current = section
+		else:
+			current = candidate
+	if current != "" or pages.is_empty():
+		pages.append(current)
+	return pages
+
+
+func _text_height(text: String) -> float:
+	var font: Font = UI_FONT
+	var size := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, OVERLAY_BODY_SIZE.x - 16, OVERLAY_BODY_FONT)
+	return size.y
 
 
 # ---------------------------------------------------------------- 3D scene (pixel-art render)
@@ -1773,29 +1851,69 @@ func _build_ui() -> void:
 	_leave_button = _button(buttons, "일어나기", "dark", _leave, Vector2(170, 64))
 	_result_panel.visible = false
 
-	# Tutorial / rules: a dealer card with the dealer's portrait.
-	_overlay = _panel(_ui, "panel", Vector2(190, 70))
-	_overlay.custom_minimum_size = Vector2(900, 0)
+	# Tutorial / rules: a dealer card with the dealer's portrait. It lives on its own layer
+	# above every game button, dims the table and swallows clicks while it is open, and its
+	# text scrolls and pages so nothing runs off the screen or hides under the buttons.
+	var overlay_layer := CanvasLayer.new()
+	overlay_layer.layer = 4
+	add_child(overlay_layer)
+	var overlay_root := Control.new()
+	overlay_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay_root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	overlay_root.theme = theme
+	overlay_layer.add_child(overlay_root)
+	_overlay = PanelContainer.new()
+	var shade := StyleBoxFlat.new()
+	shade.bg_color = Color(0.03, 0.02, 0.04, 0.62)
+	_overlay.add_theme_stylebox_override("panel", shade)
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay_root.add_child(_overlay)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(center)
+	_overlay_card = _panel(center, "panel", Vector2.ZERO)
+	_overlay_card.custom_minimum_size = Vector2(920, 0)
 	var overlay_row := HBoxContainer.new()
 	overlay_row.add_theme_constant_override("separation", 22)
-	_overlay.add_child(overlay_row)
+	_overlay_card.add_child(overlay_row)
 	var portrait := TextureRect.new()
 	portrait.texture = load(TABLE_ART + "dealer_idle.png")
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.custom_minimum_size = Vector2(132, 192)
+	portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	overlay_row.add_child(portrait)
 	var overlay_column := _vbox(overlay_row, 14)
-	_overlay_title = _label(overlay_column, 26, COLOR_DEALER)
-	_overlay_body = _label(overlay_column, 19, COLOR_TEXT)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 12)
+	overlay_column.add_child(title_row)
+	_overlay_title = _label(title_row, 26, COLOR_DEALER)
+	_overlay_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_overlay_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overlay_close = _button(title_row, "× 닫기", "dark", _close_overlay, Vector2(110, 44))
+	_overlay_close.add_theme_font_size_override("font_size", 17)
+	_overlay_scroll = ScrollContainer.new()
+	_overlay_scroll.custom_minimum_size = OVERLAY_BODY_SIZE
+	_overlay_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_overlay_scroll.follow_focus = false
+	overlay_column.add_child(_overlay_scroll)
+	_overlay_body = _label(_overlay_scroll, OVERLAY_BODY_FONT, COLOR_TEXT)
 	_overlay_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_overlay_body.custom_minimum_size = Vector2(680, 0)
+	_overlay_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_overlay_body.custom_minimum_size = Vector2(OVERLAY_BODY_SIZE.x - 16, 0)
 	var overlay_buttons := HBoxContainer.new()
 	overlay_buttons.alignment = BoxContainer.ALIGNMENT_END
 	overlay_buttons.add_theme_constant_override("separation", 12)
 	overlay_column.add_child(overlay_buttons)
+	_overlay_prev = _button(overlay_buttons, "◀ 이전", "dark", _on_overlay_prev, Vector2(130, 60))
+	_overlay_page_label = _label(overlay_buttons, 18, COLOR_MUTED)
+	_overlay_page_label.custom_minimum_size = Vector2(70, 0)
+	_overlay_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_overlay_page_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_overlay_skip = _button(overlay_buttons, "설명 건너뛰기", "dark", _finish_tutorial, Vector2(180, 60))
-	_overlay_next = _button(overlay_buttons, "다음", "brass", _on_overlay_next, Vector2(150, 60))
+	_overlay_next = _button(overlay_buttons, "다음 ▶", "brass", _on_overlay_next, Vector2(150, 60))
 	_overlay.visible = false
 
 	_update_tilt_visual()

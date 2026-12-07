@@ -44,6 +44,9 @@ var _result_tween: Tween
 var _overlay: Control
 var _overlay_title: Label
 var _overlay_text: Label
+var _overlay_scroll: ScrollContainer
+## Tallest the rules text gets before it scrolls inside its card.
+const OVERLAY_TEXT_MAX := 380.0
 var _sfx: AudioStreamPlayer
 var _ui: Control
 var _ending := false
@@ -115,9 +118,17 @@ func _build_top() -> void:
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(tag)
 	RestUI.label(tag, 15, RestUI.COLOR_BRASS, "마왕성 %d층 · %s" % [Game.floor_number, Game.floor_data().get("area", "휴식층")])
-	var title := RestUI.outlined(RestUI.label(_ui, 30, RestUI.COLOR_GOLD, RestFloor.GAME_NAMES[game_id]))
-	title.position = Vector2(390, 14)
-	title.size = Vector2(500, 44)
+	# The game name sits on a dark plate so it stays readable over bright props (slot lights).
+	var title_box := CenterContainer.new()
+	title_box.position = Vector2(390, 10)
+	title_box.size = Vector2(500, 52)
+	title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(title_box)
+	var title_plate := PanelContainer.new()
+	title_plate.add_theme_stylebox_override("panel", RestUI.skin("panel_dark", 8))
+	title_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_box.add_child(title_plate)
+	var title := RestUI.outlined(RestUI.label(title_plate, 28, RestUI.COLOR_GOLD, RestFloor.GAME_NAMES[game_id]))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var music := RestUI.button(_ui, Game.music_button_text(), "dark", Vector2(130, 48))
 	music.position = Vector2(1000, 12)
@@ -175,7 +186,7 @@ func _build_bottom() -> void:
 	_plus.position = Vector2(742, 616)
 	_plus.add_theme_font_size_override("font_size", 28)
 	_plus.pressed.connect(_step_bet.bind(1))
-	_cap_label = RestUI.outlined(RestUI.label(_ui, 15, RestUI.COLOR_MUTED, "한 판 최대 %d칩" % RestFloor.BET_CAP), 5)
+	_cap_label = RestUI.outlined(RestUI.label(_ui, 16, RestUI.COLOR_TEXT, "한 판 최대 %d칩" % RestFloor.BET_CAP), 6)
 	_cap_label.position = Vector2(540, 656)
 	_cap_label.size = Vector2(200, 24)
 	_cap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -201,16 +212,24 @@ func _build_overlay() -> void:
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(center)
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", RestUI.skin("panel", 26))
-	card.position = Vector2(330, 190)
 	card.custom_minimum_size = Vector2(620, 0)
-	_overlay.add_child(card)
+	center.add_child(card)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	card.add_child(column)
 	_overlay_title = RestUI.label(column, 26, RestUI.COLOR_GOLD, "")
-	_overlay_text = RestUI.label(column, 18, RestUI.COLOR_TEXT, "")
+	# Long rules scroll inside the card instead of running off the screen.
+	_overlay_scroll = ScrollContainer.new()
+	_overlay_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_overlay_scroll.custom_minimum_size = Vector2(568, 0)
+	column.add_child(_overlay_scroll)
+	_overlay_text = RestUI.label(_overlay_scroll, 18, RestUI.COLOR_TEXT, "")
 	_overlay_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_overlay_text.custom_minimum_size = Vector2(560, 0)
 	var ok := RestUI.button(column, "알겠어", "brass", Vector2(150, 56))
@@ -225,6 +244,9 @@ func _show_rules() -> void:
 	var lines: Array = board.rules().duplicate()
 	lines.append("판돈은 한 판에 %d~%d칩." % [RestFloor.BET_MIN, RestFloor.BET_CAP])
 	_overlay_text.text = "\n".join(lines)
+	var height := UI_FONT.get_multiline_string_size(_overlay_text.text, HORIZONTAL_ALIGNMENT_LEFT, 560, 18).y
+	_overlay_scroll.custom_minimum_size.y = minf(height + 8.0, OVERLAY_TEXT_MAX)
+	_overlay_scroll.scroll_vertical = 0
 	_overlay.visible = true
 
 
