@@ -258,6 +258,8 @@ func _build_ui() -> void:
 	_doubt_button = _button(row, "거짓말!", "red", _on_doubt, Vector2(118, 92))
 
 	_result_panel.custom_minimum_size = Vector2(620, 0)
+	# Inherited stand-up button, under my dice and clear of the bid row.
+	_get_up_button.position = Vector2(16, 656)
 
 
 # ---------------------------------------------------------------- round flow
@@ -489,7 +491,7 @@ func _showdown(doubter: int) -> void:
 func _finish(delta: int, lines: Array[String]) -> void:
 	hand_over = true
 	turn = Turn.NONE
-	_reveal_label.visible = false
+	# The reveal and the open cups stay up through the pause before the next deal.
 	await _push_pot(0 if delta > 0 else 1)
 	player_stack += delta
 	opp_stack -= delta
@@ -525,22 +527,23 @@ func _finish(delta: int, lines: Array[String]) -> void:
 		lines.append("%s이(가) 조금 진정했다." % opp["name"])
 	_update_ui()
 	var text := "\n".join(lines)
-	if opp_stack <= 0 or player_stack <= 0:
-		_end_match(text)
-	else:
-		_show_result(text, true)
+	# Between hands only the banner shows; the result card waits for the match to end.
+	await _after_hand(text)
 
 
 func _show_result(text: String, can_continue: bool) -> void:
 	super(text, can_continue)
 	# The bid box sits where the result panel opens; the panel shows the dice instead.
 	_bid_box.visible = false
+	_reveal_label.visible = false
 	_fill_dice(_result_mine, player_dice, false)
 	_fill_dice(_result_theirs, monster_dice, not _cups_open)
+	_fit_result_panel()
 
 
 func _fill_dice(row: HBoxContainer, dice: Array[int], hidden: bool) -> void:
 	for child in row.get_children():
+		row.remove_child(child)
 		child.queue_free()
 	for d in dice:
 		var rect := _make_card_rect(Vector2(40, 40))
@@ -704,6 +707,14 @@ func _update_ui() -> void:
 func _update_actions() -> void:
 	if not _bid_button:
 		return
+	if _result_panel.visible:
+		for b in [_bid_button, _doubt_button, _qty_less, _qty_more, _qty_label]:
+			b.visible = false
+		for face in _face_buttons:
+			_face_buttons[face].visible = false
+		_get_up_button.visible = false
+		_turn_label.text = ""
+		return
 	var acting := _player_can_act()
 	var live := phase == Phase.BET or phase == Phase.DEALING or phase == Phase.SHOWDOWN
 	for b in [_bid_button, _doubt_button, _qty_less, _qty_more, _qty_label]:
@@ -740,6 +751,10 @@ func _update_actions() -> void:
 		_turn_label.add_theme_color_override("font_color", COLOR_MUTED)
 	else:
 		_turn_label.text = ""
+	# On your turn, or in the brief pause after a hand. Hidden under the match-end card.
+	var can_leave := acting or (phase == Phase.RESULT and not _result_panel.visible)
+	_get_up_button.visible = can_leave
+	_get_up_button.disabled = not can_leave
 
 
 func _set_variant(button: Button, variant: String) -> void:

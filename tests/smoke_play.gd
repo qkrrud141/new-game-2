@@ -190,8 +190,8 @@ func _initialize() -> void:
 	await _seconds(1.0)
 	_check(game.floor_number == 4, "tapping the open stairs climbs to floor 4")
 	_check(current_scene != null and current_scene.tables.has("arachne") and current_scene.tables.has("gargoyle"), "floor 4 has the arachne and the gargoyle")
-	game.soul_chips = maxi(game.soul_chips, 40)
 	for id in ["arachne", "gargoyle"]:
+		game.soul_chips = maxi(game.soul_chips, 40)
 		game.enter_table(id, Vector2(224, 118))
 		await _seconds(1.5)
 		_check(current_scene != null and current_scene.name == "LiarsDice3D" and current_scene.opp["id"] == id, "floor 4 opens the liar's dice table with the %s" % id)
@@ -201,8 +201,10 @@ func _initialize() -> void:
 			dice._overlay_skip.pressed.emit()
 		var chips_now: int = dice.player_stack + dice.opp_stack
 		var rounds := await _play_liars_dice(rng, dice, 5)
-		_check(rounds >= 3, "played several liar's dice rounds with the %s (%d)" % [id, rounds])
+		var match_over: bool = dice.player_stack <= 0 or dice.opp_stack <= 0
+		_check(rounds >= 3 or (rounds >= 1 and match_over), "played several liar's dice rounds with the %s (%d, match over: %s)" % [id, rounds, match_over])
 		_check(dice.player_stack + dice.opp_stack == chips_now, "liar's dice only moves chips between the two")
+		await _check_result_fits(dice)
 		if dice._leave_button.visible:
 			dice._leave_button.pressed.emit()
 		await _seconds(1.5)
@@ -259,7 +261,7 @@ func _initialize() -> void:
 		if bowl.hider == 0 or bowl._result_panel.visible:
 			break
 	_check(bowl.player_stack >= before_guess, "the armor's shield means a guess cannot lose chips (%d vs %d)" % [bowl.player_stack, before_guess])
-	bowl._stand_button.pressed.emit()
+	(bowl._leave_button if bowl._result_panel.visible else bowl._get_up_button).pressed.emit()
 	await _seconds(1.5)
 
 	print("SMOKE done, %d failed checks" % failed)
@@ -356,15 +358,20 @@ func _play_blackjack(rng: RandomNumberGenerator, table: Node, count: int) -> int
 func _play_liars_dice(rng: RandomNumberGenerator, table: Node, count: int) -> int:
 	var resolved := 0
 	var used := {}
+	var game: Node = root.get_node("Game")
+	var start := int(game.hands_played.get("liar", 0))
 	for i in 1600:
 		await create_timer(0.05).timeout
-		if table._result_panel.visible:
-			resolved += 1
-			if resolved >= count or not table._next_button.visible:
+		var now := int(game.hands_played.get("liar", 0))
+		if now > start + resolved:
+			if table.player_stack > 0 and table.opp_stack > 0:
+				_check(not table._result_panel.visible, "no liar's dice result card after hand %d" % now)
+			resolved = now - start
+			if table._result_panel.visible or resolved >= count:
 				break
-			await _seconds(0.3)
-			table._next_button.pressed.emit()
 			continue
+		if table._result_panel.visible:
+			break
 		if not table._player_can_act():
 			continue
 		for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus"]:
