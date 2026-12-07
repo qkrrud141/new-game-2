@@ -32,6 +32,10 @@ var _bet_label: Label
 var _reveal_label: Label
 var _bowl: Node3D
 var _marbles: Node3D
+## Rounds the player guessed, and how many were right (the every-10-rounds recap).
+var _guesses := 0
+var _guesses_right := 0
+var _last_pick := -1
 
 
 # ---------------------------------------------------------------- hooks
@@ -79,6 +83,15 @@ func _stakes() -> float:
 		return 1.0
 	var at_risk := float(_staked if _staked > 0 else bet)
 	return clampf(at_risk / float(maxi(mini(player_stack, opp_stack), 1)) * 1.4, 0.05, 0.8)
+
+
+## While the player guesses: the bet on the stepper (or the one already down).
+func _at_stake() -> int:
+	if phase == Phase.RESULT or phase == Phase.TUTORIAL:
+		return 0
+	if _staked > 0:
+		return _staked
+	return bet if hider == 1 and phase == Phase.BET else 0
 
 
 func _hand_live() -> bool:
@@ -215,6 +228,16 @@ func _start_hand() -> void:
 		_ask_player_to_hide()
 
 
+## Every 10 rounds (first10min.md ⑤): "10판 요약 · 맞힘 6/10 · 미믹 버릇: 뚜껑 덜컥 = 홀".
+func _recap() -> String:
+	var tell: String = ai.profile()["tell"]
+	var odd := Game.notebook.count(opp["id"], tell, "odd")
+	var even := Game.notebook.count(opp["id"], tell, "even")
+	var habit := "아직 모름" if odd + even == 0 else "%s = %s" % [OpponentAI.tell_short(tell), "홀" if odd >= even else "짝"]
+	var short_name := String(opp["name"]).split(" ")[0]
+	return "%d판 요약 · 맞힘 %d/%d · %s 버릇: %s" % [round_no, _guesses_right, _guesses, short_name, habit]
+
+
 func _min_now() -> int:
 	return mini(min_bet, _max_now())
 
@@ -246,6 +269,9 @@ func _on_guess(pick: int) -> void:
 	_play("tick")
 	phase = Phase.SHOWDOWN
 	_staked = bet
+	_last_pick = pick
+	if bet >= mini(player_stack, opp_stack):
+		_hush(FearLines.pick(opp["id"], _fear_band, _fear_rng))
 	_toss_chip(0)
 	_toss_chip(1)
 	_deal_say("도전자, %s에 %d칩." % [OddEven.parity_name(pick), bet])
@@ -277,6 +303,10 @@ func _on_hide(count: int) -> void:
 	await get_tree().create_timer(OPPONENT_THINK_TIME + 0.4).timeout
 	var guess: int = _monster_read["parity"]
 	var amount := game.monster_bet(_monster_read["confidence"], _min_now(), _max_now())
+	_last_pick = -1
+	if amount >= opp_stack:
+		_monster_last_allin()
+		await get_tree().create_timer(0.8).timeout
 	_staked = amount
 	_toss_chip(1)
 	_toss_chip(0)
@@ -341,9 +371,20 @@ func _settle(player_won: bool) -> void:
 			var saved := _mimic_stash()
 			if saved > 0:
 				line += " · 미믹이 %d개를 꺼내 줬다" % saved
+	if hider == 1 and _last_pick >= 0:
+		_guesses += 1
+		_guesses_right += 1 if player_won else 0
+		var honest := not tells_this_hand.is_empty() and int(tells_this_hand[0][1]) == int(game.style()["tell_parity"])
+		var read_line := _check_read(honest and player_won and _last_pick == int(tells_this_hand[0][1]))
+		if read_line != "":
+			line += " · " + read_line
 	_update_tilt_visual()
 	_update_notebook()
 	_update_ui()
+	_check_fear_band()
+	if round_no % 10 == 0 and opp_stack > 0 and player_stack > 0:
+		# Same dealer box as a milestone call from this round: both, one per line.
+		_deal_say((_milestone_call + "\n" if _milestone_call != "" else "") + _recap())
 	_turn_label.text = line
 	_turn_label.add_theme_color_override("font_color", COLOR_GOLD if player_won else COLOR_RED)
 	await get_tree().create_timer(1.8).timeout
@@ -420,7 +461,7 @@ func _update_ui() -> void:
 	if not _bet_label:
 		return
 	var shown := _shown_stacks()
-	_pot_label.text = "걸린 칩 %d" % (_staked * 2) if _staked > 0 else ""
+	_pot_label.text = "판돈 %d" % (_staked * 2) if _staked > 0 else ""
 	_my_chips_label.text = "내 영혼 칩 %d" % shown[0]
 	_opp_plate_label.text = "%s · 칩 %d" % [ai.profile()["label"], shown[1]]
 	if hider == 1:
@@ -430,6 +471,7 @@ func _update_ui() -> void:
 	_update_pot_visual()
 	_update_actions()
 	_update_companions()
+	_update_stake_label()
 	Game.set_tension(_stakes())
 
 

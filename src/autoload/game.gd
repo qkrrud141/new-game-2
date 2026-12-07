@@ -15,7 +15,8 @@ const GAME_NAMES := {"holdem": "텍사스 홀덤", "oddeven": "홀짝", "blackja
 ## The game each floor plays, floors 1-9 (5 is the rest floor). Floor 10 is a poker boss.
 const FLOOR_GAMES := {1: "holdem", 2: "oddeven", 3: "blackjack", 4: "liar", 5: "rest",
 	6: "holdem", 7: "oddeven", 8: "blackjack", 9: "liar", 10: "holdem"}
-const START_CHIPS := 30
+## v1.1 (20f_structure.md §5-1): 60 = 15 big blinds on floor 1, so one lost all-in is not the end.
+const START_CHIPS := 60
 const FADE_TIME := 0.35
 const MUSIC := {
 	"floor": preload("res://assets/music/floor_theme.ogg"),
@@ -27,7 +28,15 @@ const SILENT_DB := -60.0
 const META_PATH := "user://meta.cfg"
 const OPENING_SCENE := "res://scenes/opening.tscn"
 const TITLE_SCENE := "res://scenes/title.tscn"
-const REVIVE_CHIPS := 10
+## "Tough soul" brings the player back with this many base stakes u of the current floor (5u).
+const REVIVE_STAKES := 5
+## Boss rooms (entry-fee floors) play at 1.5x the base stake of their floor (approved v1.1 option).
+const BOSS_FLOORS := [10, 15, 19, 20]
+const BOSS_STAKE_SCALE := 1.5
+## The castle's height as the goal banner names it (20f_structure.md v1.1).
+const TOP_FLOOR := 20
+## Infamy for the first hand of a run won by reading a monster's habit right.
+const FIRST_READ_INFAMY := 2
 
 ## What a beaten monster does once it joins you. Every skill is one use for the whole run:
 ## spend it in a pinch, or save it for a boss.
@@ -77,7 +86,7 @@ const UPGRADES := {
 	"bounty": {"name": "현상금 사냥꾼", "desc": "몬스터 현상금 +50%", "costs": [8, 16]},
 	"rumor": {"name": "소문 관리", "desc": "허세꾼 평판이 25%로 시작해서 블러프가 잘 통한다", "costs": [10]},
 	"hands": {"name": "손버릇", "desc": "동료 능력을 한 번씩 더 쓸 수 있다", "costs": [20]},
-	"soul": {"name": "질긴 영혼", "desc": "한 판에 한 번, 칩이 바닥나도 칩 10개로 버틴다", "costs": [25]},
+	"soul": {"name": "질긴 영혼", "desc": "한 판에 한 번, 칩이 바닥나도 그 층 기본 판돈 5배(1층 20칩)로 버틴다", "costs": [25]},
 }
 const UPGRADE_ORDER := ["purse", "bounty", "rumor", "hands", "soul"]
 
@@ -186,6 +195,10 @@ var companions: Array[String] = []
 var companion_charges := {}
 var floor_start_chips := START_CHIPS
 var revive_used := false
+## The first right read of this run already paid its infamy bonus.
+var first_read_done := false
+## Hands played against each monster in this run (floor-1 habits start out unmistakable).
+var hands_vs := {}
 
 # Meta progress, saved to META_PATH and kept between runs.
 var infamy := 0
@@ -209,6 +222,10 @@ var last_message := ""
 ## Knowledge the player keeps even after losing a run (roguelike meta-progress).
 var notebook := TellNotebook.new()
 var tutorial_done := {}
+## One-line table tips already shown (saved, so each tip appears once per save).
+var tips_seen := {}
+## The altar was pointed out after a first read (saved, shown once per save).
+var altar_hint_seen := false
 var hands_played := {}
 
 var music_on := true
@@ -219,6 +236,7 @@ var _tension := 0.0
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
 var _switching := false
+var _hush_tween: Tween
 
 
 func _ready() -> void:
@@ -263,6 +281,40 @@ func record_bluff(caught: bool) -> void:
 
 func count_hand(game_id: String) -> void:
 	hands_played[game_id] = int(hands_played.get(game_id, 0)) + 1
+	if current_opponent_id != "":
+		hands_vs[current_opponent_id] = int(hands_vs.get(current_opponent_id, 0)) + 1
+
+
+## A hand won by reading the monster's habit right. The first one of a run pays
+## FIRST_READ_INFAMY at once; returns the infamy paid (0 after the first).
+func reward_first_read() -> int:
+	if first_read_done:
+		return 0
+	first_read_done = true
+	add_infamy(FIRST_READ_INFAMY)
+	return FIRST_READ_INFAMY
+
+
+## True once per save: the first time a read pays, point the player at the altar.
+func take_altar_hint() -> bool:
+	if altar_hint_seen:
+		return false
+	altar_hint_seen = true
+	save_meta()
+	return true
+
+
+## True the first time a tip id is asked for (then remembered in the save).
+func take_tip(id: String) -> bool:
+	if tips_seen.get(id, false):
+		return false
+	tips_seen[id] = true
+	return true
+
+
+## The very first hold'em hand of a save deals a set deck (first10min.md ②).
+func first_hand_scripted() -> bool:
+	return int(hands_played.get("holdem", 0)) == 0 and floor_number == 1
 
 
 func mark_defeated(id: String) -> void:
@@ -314,7 +366,9 @@ func companion_skill(id: String, game_id: String = "") -> Dictionary:
 
 ## Blackjack and liar's dice ante for this floor (each side puts this in before the cards).
 func ante() -> int:
-	return int(floor_data().get("ante", floor_number))
+	if FLOORS.has(floor_number) and floor_data().has("ante"):
+		return int(floor_data()["ante"])
+	return base_stake()
 
 
 func floor_game(floor_index: int = -1) -> String:
@@ -323,11 +377,49 @@ func floor_game(floor_index: int = -1) -> String:
 
 ## Odd-even bet range for this floor: [min, max].
 func bets() -> Array:
-	return floor_data().get("bets", [floor_number, floor_number * 5])
+	var f := floor_number
+	if FLOORS.has(f) and floor_data().has("bets"):
+		return floor_data()["bets"]
+	return [base_stake(f), _boss_scaled(f, 5 * f)]
 
 
 func blinds() -> Array:
-	return floor_data().get("blinds", [floor_number, floor_number * 2])
+	var f := floor_number
+	if FLOORS.has(f) and floor_data().has("blinds"):
+		return floor_data()["blinds"]
+	var u := base_stake(f)
+	return [ceili(u / 2.0), u]
+
+
+## Base stake u(f) (first10min.md §3-2): hold'em big blind = odd-even minimum bet =
+## blackjack / liar's dice ante. Floors 1-4 keep their PR #7 table values; from floor 6 on
+## u = 2n, and boss rooms (10, 15, 19, 20) play at 1.5u (rounded up).
+func base_stake(floor_index: int = -1) -> int:
+	var f := floor_number if floor_index < 0 else floor_index
+	if FLOORS.has(f):
+		var data: Dictionary = FLOORS[f]
+		if data.has("ante"):
+			return int(data["ante"])
+		if data.has("bets") and FLOOR_GAMES.get(f, "") == "oddeven":
+			return int(data["bets"][0])
+		if data.has("blinds") and FLOOR_GAMES.get(f, "") == "holdem":
+			return int(data["blinds"][1])
+		if data.get("rest", false):
+			# The rest floor has no tables; it borrows the floor below.
+			return base_stake(f - 1)
+	return _boss_scaled(f, 2 * f)
+
+
+func is_boss_floor(floor_index: int = -1) -> bool:
+	return BOSS_FLOORS.has(floor_number if floor_index < 0 else floor_index)
+
+
+func _boss_scaled(f: int, value: int) -> int:
+	return ceili(value * BOSS_STAKE_SCALE) if BOSS_FLOORS.has(f) else value
+
+
+func revive_chips() -> int:
+	return REVIVE_STAKES * base_stake()
 
 
 func start_chips() -> int:
@@ -339,7 +431,7 @@ func try_revive() -> bool:
 	if revive_used or upgrade_level("soul") == 0:
 		return false
 	revive_used = true
-	soul_chips = REVIVE_CHIPS
+	soul_chips = revive_chips()
 	return true
 
 
@@ -397,6 +489,8 @@ func save_meta() -> void:
 	config.set_value("meta", "tutorial_done", tutorial_done)
 	config.set_value("meta", "hands_played", hands_played)
 	config.set_value("meta", "story_seen", story_seen)
+	config.set_value("meta", "tips_seen", tips_seen)
+	config.set_value("meta", "altar_hint_seen", altar_hint_seen)
 	config.save(meta_path)
 
 
@@ -415,6 +509,8 @@ func load_meta() -> void:
 	tutorial_done = config.get_value("meta", "tutorial_done", {})
 	hands_played = config.get_value("meta", "hands_played", {})
 	story_seen = config.get_value("meta", "story_seen", false)
+	tips_seen = config.get_value("meta", "tips_seen", {})
+	altar_hint_seen = config.get_value("meta", "altar_hint_seen", false)
 
 
 func floor_data() -> Dictionary:
@@ -496,6 +592,8 @@ func game_over() -> void:
 	runs += 1
 	run_infamy = 0
 	revive_used = false
+	first_read_done = false
+	hands_vs.clear()
 	companion_charges.clear()
 	soul_chips = start_chips()
 	floor_start_chips = soul_chips
@@ -566,6 +664,20 @@ func play_music(key: String) -> void:
 		var base: AudioStreamPlayer = _music_players["table"]
 		var tension: AudioStreamPlayer = _music_players["tension"]
 		tension.play(base.get_playback_position())
+
+
+## The all-in hush: the whole music bus dips for `seconds`, then comes back.
+func hush_music(seconds: float) -> void:
+	var bus := AudioServer.get_bus_index("Music")
+	if bus < 0:
+		return
+	if _hush_tween and _hush_tween.is_valid():
+		_hush_tween.kill()
+	var set_db := func(db: float) -> void: AudioServer.set_bus_volume_db(bus, db)
+	_hush_tween = create_tween()
+	_hush_tween.tween_method(set_db, AudioServer.get_bus_volume_db(bus), -20.0, 0.12)
+	_hush_tween.tween_interval(maxf(seconds - 0.12, 0.0))
+	_hush_tween.tween_method(set_db, -20.0, 0.0, 0.5)
 
 
 ## 0 calm .. 1 everything on the line. Smoothly raises the heartbeat/strings layer.

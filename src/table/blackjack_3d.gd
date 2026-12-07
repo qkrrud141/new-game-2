@@ -545,6 +545,8 @@ func _finish(delta: int, lines: Array[String], showdown: bool, monster_folded: b
 	stakes = [0, 0]
 	Game.soul_chips = player_stack
 	Game.count_hand(_game_id())
+	# After this hand's own lines: the fear band line (and 50% / 25% milestone).
+	get_tree().create_timer(0.05).timeout.connect(_check_fear_band)
 	phase = Phase.RESULT
 	if delta > 0:
 		_play("win")
@@ -681,6 +683,7 @@ func _update_ui() -> void:
 	_update_pot_visual()
 	_update_actions()
 	_update_companions()
+	_update_stake_label()
 	Game.set_tension(_stakes())
 
 
@@ -831,3 +834,10 @@ func _goblin_odds() -> String:
 		wins += 1.0 if r > 0 else (0.5 if r == 0 else 0.0)
 	var win_pct := roundi(100.0 * wins / samples)
 	return "한 장 더 받으면 터질 확률 %d%%. 지금 멈추면 이길 확률은 대략 %d%%야." % [bust_pct, win_pct]
+
+
+## Chips this hand puts at stake for the player: half of what is in the middle.
+func _at_stake() -> int:
+	if phase == Phase.RESULT or phase == Phase.TUTORIAL:
+		return 0
+	return ceili(_pot_amount() / 2.0)

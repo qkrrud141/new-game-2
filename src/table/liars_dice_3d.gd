@@ -498,6 +498,8 @@ func _finish(delta: int, lines: Array[String]) -> void:
 	stake = 0
 	Game.soul_chips = player_stack
 	Game.count_hand(_game_id())
+	# After this hand's own lines: the fear band line (and 50% / 25% milestone).
+	get_tree().create_timer(0.05).timeout.connect(_check_fear_band)
 	phase = Phase.RESULT
 	lines[0] += " 칩 %+d." % delta
 	if delta > 0:
@@ -701,6 +703,7 @@ func _update_ui() -> void:
 	_update_pot_visual()
 	_update_actions()
 	_update_companions()
+	_update_stake_label()
 	Game.set_tension(_stakes())
 
 
@@ -869,3 +872,10 @@ func _goblin_odds() -> String:
 	var have := LiarsDice.count(player_dice, face)
 	var pct := roundi(100.0 * LiarsDice.chance_at_least(1, LiarsDice.DICE, LiarsDice.BASE_P))
 	return "네 컵엔 %s 별까지 %d개. %d개라고 부르면 맞을 확률은 대략 %d%%야." % [LiarsDice.face_subject(face), have, have + 1, pct]
+
+
+## Chips this hand puts at stake for the player: half of what is in the middle.
+func _at_stake() -> int:
+	if phase == Phase.RESULT or phase == Phase.TUTORIAL:
+		return 0
+	return ceili(_pot_amount() / 2.0)

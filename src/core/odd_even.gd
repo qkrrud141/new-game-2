@@ -68,7 +68,7 @@ func monster_hide() -> int:
 
 ## The habit the monster shows while hiding `parity`: its own tell, or "" for none.
 func tell_for(parity: int) -> String:
-	var chance := TELL_WHEN_TRUE if parity == style()["tell_parity"] else TELL_WHEN_FALSE
+	var chance := ai.tell_chance(parity == style()["tell_parity"], TELL_WHEN_TRUE, TELL_WHEN_FALSE)
 	return ai.profile()["tell"] if rng.randf() < chance else ""
 
 

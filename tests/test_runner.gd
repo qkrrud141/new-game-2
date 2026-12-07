@@ -55,6 +55,11 @@ func _initialize() -> void:
 		"test_opening_story_script",
 		"test_opening_story_scene_flow",
 		"test_opening_story_seen_flag",
+		"test_early_stakes_curve",
+		"test_early_fear_lines",
+		"test_early_tell_clarity",
+		"test_early_first_read_and_tips",
+		"test_early_first_hand_deck",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -538,7 +543,7 @@ func test_growth_infamy_upgrades() -> bool:
 	check(not game.try_revive(), "no revive without the upgrade")
 	game.buy_upgrade("soul")
 	check(game.try_revive(), "revive once")
-	check_eq(game.soul_chips, game.REVIVE_CHIPS, "revive gives ten chips")
+	check_eq(game.soul_chips, 20, "revive gives 5u: 20 chips on floor 1")
 	check(not game.try_revive(), "only once per run")
 	game.game_over()
 	check(game.try_revive(), "revive comes back next run")
@@ -1129,4 +1134,143 @@ func test_opening_story_seen_flag() -> bool:
 	game.story_seen = saved[0]
 	game.persist = saved[1]
 	game.meta_path = saved[2]
+	return true
+
+
+# ---------------------------------------------------------------- first ten minutes (early-fun)
+
+func test_early_stakes_curve() -> bool:
+	var game: Node = root.get_node("Game")
+	check_eq(game.START_CHIPS, 60, "start chips 60 (v1.2)")
+	var keep: int = game.floor_number
+	var expect_u := {1: 4, 2: 5, 3: 8, 4: 10, 5: 10, 6: 12, 7: 14, 8: 16, 9: 18, 10: 30, 11: 22, 15: 45, 18: 36, 19: 57, 20: 60}
+	for f in expect_u:
+		check_eq(game.base_stake(f), expect_u[f], "u(%d)" % f)
+	var prev := 0
+	for f in range(1, 21):
+		if f == 5:
+			continue
+		check(game.base_stake(f) >= prev or game.is_boss_floor(f - 1), "u never drops below the floor before (boss floors aside) at %d" % f)
+		prev = game.base_stake(f)
+	# Table values per floor (20f_structure.md v1.2 §5-1).
+	game.floor_number = 1
+	check_eq(game.blinds(), [2, 4], "floor 1 blinds 2/4")
+	check_eq(game.revive_chips(), 20, "revive 5u = 20 on floor 1")
+	game.floor_number = 2
+	check_eq(game.bets(), [5, 12], "floor 2 bets 5~12")
+	check_eq(game.revive_chips(), 25, "revive 25 on floor 2")
+	game.floor_number = 4
+	check_eq(game.ante(), 10, "floor 4 ante 10")
+	game.floor_number = 6
+	check_eq(game.blinds(), [6, 12], "floor 6 blinds 6/12")
+	check_eq(game.bets(), [12, 30], "floor 6 bets 12~30")
+	check_eq(game.ante(), 12, "floor 6 ante 12")
+	check_eq(game.revive_chips(), 60, "revive 60 on floor 6")
+	game.floor_number = 10
+	check_eq(game.blinds(), [15, 30], "boss floor 10 blinds 15/30")
+	check_eq(game.bets(), [30, 75], "boss floor 10 bets 30~75")
+	game.floor_number = 15
+	check_eq(game.blinds(), [23, 45], "boss floor 15 blinds 23/45 (rounded up)")
+	check_eq(game.bets(), [45, 113], "boss floor 15 bets 45~113")
+	game.floor_number = 19
+	check_eq(game.blinds(), [29, 57], "floor 19 blinds 29/57")
+	check_eq(game.bets(), [57, 143], "floor 19 bets 57~143")
+	game.floor_number = 20
+	check_eq(game.ante(), 60, "floor 20 ante 60")
+	game.floor_number = keep
+	return true
+
+
+func test_early_fear_lines() -> bool:
+	FearLines.reload()
+	check_eq(FearLines.band_for(24, 24), "calm", "full stack is calm")
+	check_eq(FearLines.band_for(12, 24), "calm", "exactly 50% is still calm")
+	check_eq(FearLines.band_for(11, 24), "shaken", "under 50% is shaken")
+	check_eq(FearLines.band_for(6, 24), "shaken", "exactly 25% is shaken")
+	check_eq(FearLines.band_for(5, 24), "terrified", "under 25% is terrified")
+	check_eq(FearLines.band_for(60, 24), "calm", "more than the start is calm")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus", "arachne", "gargoyle", "orc", "gnoll"]:
+		check(FearLines.has_monster(id), "%s has fear lines" % id)
+		for band in ["calm", "shaken", "terrified", "last_allin"]:
+			var lines := FearLines.lines_for(id, band)
+			check(not lines.is_empty(), "%s %s has lines" % [id, band])
+			for line in lines:
+				check(String(line).length() <= 40, "%s %s line fits the bubble: %s" % [id, band, line])
+		var a := FearLines.pick(id, "shaken", rng)
+		var b := FearLines.pick(id, "shaken", rng)
+		check(a != b, "%s: no line twice in a row" % id)
+		check(OpponentAI.LINES.size() == 8, "fear lines stay out of opponent_ai.gd LINES")
+	check_eq(FearLines.pick("skeleton_butler", "shaken", rng), "", "a monster without lines says nothing extra")
+	check_eq(FearLines.last_allin_line("nobody", rng), "", "no last_allin line, no crash")
+	check(FearLines.fear_line("goblin", 0.1, rng) != "", "fear_line by ratio")
+	return true
+
+
+func test_early_tell_clarity() -> bool:
+	var ai := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "goblin", 11)
+	ai.tell_clarity = 1.0
+	var shown_true := 0
+	var shown_false := 0
+	for i in 200:
+		if ai.tell_for(OpponentAI.Plan.BLUFF) != "":
+			shown_true += 1
+		if ai.tell_for(OpponentAI.Plan.STRONG) != "":
+			shown_false += 1
+	check_eq(shown_true, 200, "unmistakable: the habit always shows on a bluff")
+	check_eq(shown_false, 0, "unmistakable: never otherwise")
+	ai.tell_clarity = 0.0
+	check(is_equal_approx(ai.tell_chance(true, 0.8, 0.1), 0.8) and is_equal_approx(ai.tell_chance(false, 0.8, 0.1), 0.1), "clarity 0 keeps the profile odds")
+	ai.tell_clarity = 0.5
+	check(is_equal_approx(ai.tell_chance(true, 0.8, 0.1), 0.9) and is_equal_approx(ai.tell_chance(false, 0.8, 0.1), 0.05), "clarity eases between")
+	var oe := OddEven.new(ai, 5)
+	ai.tell_clarity = 1.0
+	var miss := 0
+	for i in 100:
+		var p: int = oe.style()["tell_parity"]
+		if oe.tell_for(p) == "" or oe.tell_for(1 - p) != "":
+			miss += 1
+	check_eq(miss, 0, "odd-even habit is unmistakable too")
+	return true
+
+
+func test_early_first_read_and_tips() -> bool:
+	var game: Node = root.get_node("Game")
+	game.game_over()
+	var infamy: int = game.infamy
+	check_eq(game.reward_first_read(), 2, "first read pays 2 infamy")
+	check_eq(game.infamy, infamy + 2, "infamy went up by 2")
+	check_eq(game.reward_first_read(), 0, "only the first read of a run pays")
+	game.game_over()
+	check_eq(game.reward_first_read(), 2, "a new run pays again")
+	game.tips_seen = {}
+	check(game.take_tip("preflop"), "a tip shows once")
+	check(not game.take_tip("preflop"), "then never again")
+	game.altar_hint_seen = false
+	check(game.take_altar_hint() and not game.take_altar_hint(), "altar hint once per save")
+	return true
+
+
+func test_early_first_hand_deck() -> bool:
+	var deck: Array = Holdem.FIRST_HAND_DECK
+	check_eq(deck.size(), 9, "set deck has 9 cards")
+	var unique := {}
+	for card in deck:
+		unique[card] = true
+	check_eq(unique.size(), 9, "no card twice")
+	var me := [deck[0], deck[1]]
+	var them := [deck[2], deck[3]]
+	var flop := [deck[4], deck[5], deck[6]]
+	var board := [deck[4], deck[5], deck[6], deck[7], deck[8]]
+	check(Holdem.category_of(Holdem.evaluate(me + flop)) >= Holdem.Category.TWO_PAIR, "player has two pair on the flop")
+	check_eq(Holdem.compare(me, them, board), 1, "player wins the set hand at showdown")
+	var game: Node = root.get_node("Game")
+	var keep: Dictionary = game.hands_played.duplicate()
+	game.hands_played = {}
+	game.floor_number = 1
+	check(game.first_hand_scripted(), "the first hold'em hand of a save is set")
+	game.hands_played = {"holdem": 1}
+	check(not game.first_hand_scripted(), "only the first")
+	game.hands_played = keep
 	return true
