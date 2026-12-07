@@ -5,9 +5,11 @@ class_name PlaceholderMonsters
 ## The parts that act out a habit are named, so the table can move just that part:
 ##   armor:    "helmet" hops off the neck (a blue soul-flame shows underneath)
 ##   cerberus: "tail" wags, "head_l" / "head_c" / "head_r" perk up
+##   arachne:  "arm_r" lifts to "glasses", which slide up and glint
+##   gargoyle: "wing_l" / "wing_r" flutter
 ## Remove a monster from here once its real model is in assets/models and Table3D.MODELS.
 
-const ARTS := ["armor", "cerberus"]
+const ARTS := ["armor", "cerberus", "arachne", "gargoyle"]
 
 
 static func has(art: String) -> bool:
@@ -26,6 +28,10 @@ static func build(art: String) -> Node3D:
 			_armor(root)
 		"cerberus":
 			_cerberus(root)
+		"arachne":
+			_arachne(root)
+		"gargoyle":
+			_gargoyle(root)
 	return root
 
 
@@ -137,7 +143,144 @@ static func _cerberus(root: Node3D) -> void:
 	_part(root, "tail", tail)
 
 
+# ---------------------------------------------------------------- arachne librarian
+
+static func _arachne(root: Node3D) -> void:
+	var shell := _paint(root, Color(0.3, 0.2, 0.36), 0.6)
+	var stripe := _paint(root, Color(0.62, 0.42, 0.78), 0.7)
+	var skin := _paint(root, Color(0.86, 0.78, 0.9), 0.85)
+	var hair := _paint(root, Color(0.42, 0.3, 0.58), 0.9)
+	var robe := _paint(root, Color(0.2, 0.24, 0.36), 0.9)
+	var gold := _paint(root, Color(0.9, 0.7, 0.32), 0.3, 0.6)
+	var ink := _paint(root, Color(0.08, 0.06, 0.1), 0.4)
+	var white := _paint(root, Color(0.97, 0.95, 0.98), 0.5)
+	var ruby := _glow(Color(0.95, 0.25, 0.4), 1.6)
+	# Spider half: a striped abdomen behind and a small thorax under the robe.
+	var abdomen := _add(root, _sphere(0.3, 0.27), shell, Vector3(0, 0.36, -0.32), Vector3(1.0, 0.9, 1.15))
+	abdomen.rotation_degrees.x = -15
+	for i in 3:
+		_add(root, _torus(0.2 - i * 0.05, 0.24 - i * 0.05), stripe, Vector3(0, 0.42 + i * 0.07, -0.4 - i * 0.03), Vector3(1.1, 0.5, 1.0), Vector3(-70, 0, 0))
+	_add(root, _sphere(0.2, 0.18), shell, Vector3(0, 0.36, 0.0))
+	# Four spider legs arch up behind her shoulders, two segments each.
+	for side in [-1.0, 1.0]:
+		for k in 2:
+			var base := Vector3(side * 0.16, 0.5 - k * 0.08, -0.12 - k * 0.1)
+			var knee := Vector3(side * (0.46 + k * 0.08), 1.0 - k * 0.12, -0.22 - k * 0.1)
+			var foot := Vector3(side * (0.62 + k * 0.08), 0.62 - k * 0.1, -0.12 - k * 0.12)
+			_limb(root, base, knee, 0.035, shell)
+			_limb(root, knee, foot, 0.03, shell)
+			_add(root, _sphere(0.045, 0.045), stripe, knee)
+	# Robe-like torso and a gold collar pin.
+	var torso := _add(root, _sphere(0.18, 0.2), robe, Vector3(0, 0.62, 0.04))
+	torso.scale = Vector3(1.0, 1.0, 0.85)
+	_add(root, _sphere(0.035, 0.035), gold, Vector3(0, 0.72, 0.19))
+	# The left arm rests on the table edge; the right arm is a part so it can reach up.
+	_add(root, _capsule(0.045, 0.28), robe, Vector3(-0.2, 0.56, 0.14), Vector3.ONE, Vector3(60, 0, 15))
+	_add(root, _sphere(0.05, 0.05), skin, Vector3(-0.22, 0.5, 0.28))
+	var arm := Node3D.new()
+	arm.name = "arm_r"
+	arm.position = Vector3(0.17, 0.7, 0.06)
+	root.add_child(arm)
+	_add(arm, _capsule(0.045, 0.28), robe, Vector3(0.03, -0.1, 0.1), Vector3.ONE, Vector3(60, 0, -15))
+	_add(arm, _sphere(0.05, 0.05), skin, Vector3(0.05, -0.16, 0.22))
+	_part(root, "arm_r", arm)
+	# Big head with hair buns, two big eyes and four small spider eyes on the brow.
+	var head := Node3D.new()
+	head.name = "head"
+	head.position = Vector3(0, 1.02, 0.03)
+	root.add_child(head)
+	_add(head, _sphere(0.29, 0.28), skin, Vector3.ZERO, Vector3(1.05, 1.0, 0.95))
+	_add(head, _sphere(0.31, 0.3), hair, Vector3(0, 0.05, -0.06), Vector3(1.06, 1.0, 0.95))
+	_add(head, _box(Vector3(0.5, 0.1, 0.1)), hair, Vector3(0, 0.2, 0.2), Vector3.ONE, Vector3(-20, 0, 0))
+	for side in [-1.0, 1.0]:
+		_add(head, _sphere(0.11, 0.11), hair, Vector3(side * 0.22, 0.27, -0.04))
+		_add(head, _sphere(0.065, 0.075), ink, Vector3(side * 0.1, -0.02, 0.25))
+		_add(head, _sphere(0.022, 0.022), white, Vector3(side * 0.1 - 0.02, 0.01, 0.31))
+		for j in 2:
+			_add(head, _sphere(0.018, 0.018), ruby, Vector3(side * (0.05 + j * 0.06), 0.12 + j * 0.02, 0.26))
+	_add(head, _box(Vector3(0.06, 0.015, 0.02)), ink, Vector3(0, -0.13, 0.27))
+	# Round gold glasses that slide up when she pushes them.
+	var glasses := Node3D.new()
+	glasses.name = "glasses"
+	glasses.position = Vector3(0, -0.02, 0.29)
+	head.add_child(glasses)
+	for side in [-1.0, 1.0]:
+		_add(glasses, _torus(0.07, 0.085), gold, Vector3(side * 0.1, 0, 0), Vector3.ONE, Vector3(90, 0, 0))
+	_add(glasses, _box(Vector3(0.06, 0.015, 0.015)), gold, Vector3(0, 0.02, 0))
+	_part(root, "glasses", glasses)
+	_part(root, "head", head)
+
+
+# ---------------------------------------------------------------- stone gargoyle
+
+static func _gargoyle(root: Node3D) -> void:
+	var stone := _paint(root, Color(0.5, 0.52, 0.56), 0.95)
+	var stone_dark := _paint(root, Color(0.34, 0.36, 0.4), 0.95)
+	var moss := _paint(root, Color(0.36, 0.46, 0.3), 0.95)
+	var fang := _paint(root, Color(0.92, 0.9, 0.82), 0.6)
+	var mouth := _paint(root, Color(0.12, 0.08, 0.1), 0.6)
+	var amber := _glow(Color(1.0, 0.68, 0.2), 2.4)
+	# Crouching chubby body on its haunches.
+	var body := _add(root, _sphere(0.28, 0.3), stone, Vector3(0, 0.46, 0))
+	body.scale = Vector3(1.05, 1.0, 0.95)
+	_add(root, _sphere(0.16, 0.17), stone_dark, Vector3(0, 0.44, 0.17), Vector3(1.0, 1.15, 0.55))
+	for side in [-1.0, 1.0]:
+		_add(root, _sphere(0.14, 0.14), stone, Vector3(side * 0.24, 0.2, 0.06), Vector3(0.9, 0.8, 1.3))
+		# Arms forward, clawed hands on the table edge.
+		var arm := _add(root, _capsule(0.065, 0.3), stone, Vector3(side * 0.22, 0.58, 0.16))
+		arm.rotation_degrees = Vector3(55, 0, side * 10)
+		_add(root, _sphere(0.08, 0.07), stone_dark, Vector3(side * 0.24, 0.5, 0.3))
+		for j in 3:
+			_add(root, _cone(0.018, 0.05), fang, Vector3(side * 0.24 + (j - 1) * 0.035, 0.47, 0.37), Vector3.ONE, Vector3(90, 0, 0))
+	# A curled tail with an arrow tip.
+	_add(root, _capsule(0.04, 0.4), stone_dark, Vector3(-0.34, 0.3, -0.12), Vector3.ONE, Vector3(0, 0, 50))
+	_add(root, _cone(0.07, 0.12), stone_dark, Vector3(-0.5, 0.44, -0.12), Vector3.ONE, Vector3(0, 0, 40))
+	# Wings: stone fans that fold back, each its own part.
+	for side in [-1.0, 1.0]:
+		var wing := Node3D.new()
+		wing.name = "wing_l" if side < 0 else "wing_r"
+		wing.position = Vector3(side * 0.2, 0.72, -0.14)
+		root.add_child(wing)
+		# Wide enough to show past the big head, darker so the silhouette reads on brick.
+		for k in 3:
+			var rib := _add(wing, _capsule(0.026, 0.5 - k * 0.08), stone, Vector3(side * (0.18 + k * 0.07), 0.16 - k * 0.09, -0.02), Vector3.ONE, Vector3(0, 0, -side * (48 + k * 26)))
+			rib.name = "rib%d" % k
+		var membrane := _add(wing, _sphere(0.3, 0.22), stone_dark, Vector3(side * 0.28, 0.08, -0.04), Vector3(1.0, 0.85, 0.16))
+		membrane.rotation_degrees.z = -side * 30
+		_part(root, wing.name, wing)
+	# Big round head: stubby horns, pointed ears, glowing eyes and a toothy grin.
+	var head := Node3D.new()
+	head.name = "head"
+	head.position = Vector3(0, 0.98, 0.02)
+	root.add_child(head)
+	_add(head, _sphere(0.3, 0.27), stone, Vector3.ZERO, Vector3(1.1, 1.0, 1.0))
+	_add(head, _sphere(0.12, 0.08), moss, Vector3(-0.12, 0.22, 0.05), Vector3(1.4, 0.5, 1.2))
+	for side in [-1.0, 1.0]:
+		var horn := _add(head, _cone(0.055, 0.2), stone_dark, Vector3(side * 0.14, 0.27, -0.02))
+		horn.rotation_degrees = Vector3(-15, 0, -side * 25)
+		var ear := _add(head, _cone(0.06, 0.18), stone, Vector3(side * 0.33, 0.04, -0.02))
+		ear.rotation_degrees = Vector3(0, 0, -side * 75)
+		_add(head, _sphere(0.055, 0.045), amber, Vector3(side * 0.11, 0.03, 0.26))
+		_add(head, _box(Vector3(0.12, 0.035, 0.04)), stone_dark, Vector3(side * 0.11, 0.1, 0.26), Vector3.ONE, Vector3(0, 0, side * 18))
+		_add(head, _cone(0.022, 0.06), fang, Vector3(side * 0.07, -0.14, 0.27), Vector3.ONE, Vector3(180, 0, 0))
+	_add(head, _box(Vector3(0.24, 0.05, 0.04)), mouth, Vector3(0, -0.11, 0.27))
+	_add(head, _sphere(0.04, 0.035), stone_dark, Vector3(0, -0.03, 0.3))
+	_part(root, "head", head)
+
+
 # ---------------------------------------------------------------- helpers
+
+## A capsule from `a` to `b` (for spindly legs).
+static func _limb(parent: Node3D, a: Vector3, b: Vector3, radius: float, material: Material) -> MeshInstance3D:
+	var node := _add(parent, _capsule(radius, a.distance_to(b) + radius * 2.0), material, (a + b) * 0.5)
+	var up := (b - a).normalized()
+	var side := up.cross(Vector3.FORWARD)
+	if side.length() < 0.01:
+		side = up.cross(Vector3.RIGHT)
+	side = side.normalized()
+	node.basis = Basis(side, up, side.cross(up)).orthonormalized()
+	return node
+
 
 static func _part(root: Node3D, key: String, node: Node3D) -> void:
 	var parts: Dictionary = root.get_meta("parts")
