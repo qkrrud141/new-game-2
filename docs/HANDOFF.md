@@ -9,6 +9,8 @@ Soul Stakes (마왕성의 도박사): 마왕성 40층을 도박으로 올라가�
 - 1층 홀덤 (고블린, 쥐) — `src/table/table_3d.gd` (공용 테이블 씬, 다른 게임이 상속)
 - 2층 홀짝 (미믹, 임프) — `src/table/oddeven_3d.gd`, 규칙/AI는 `src/core/odd_even.gd`
 - 3층 블랙잭 (갑옷 파수꾼, 케르베로스 삼둥이) — `src/table/blackjack_3d.gd`, 규칙/AI는 `src/core/blackjack.gd`. 화면 시안은 승인됨. 몬스터 3D는 임시 모형(`src/table/placeholder_monsters.gd`), 2D/초상화도 임시(`tools/make_floor3_art.py`). Tripo 모델이 오면 `assets/models/armor.glb`, `cerberus.glb`로 넣고 `table_3d.gd`의 `MODELS`에 `"armor"`, `"cerberus"`를 추가하면 임시 모형 대신 쓰인다(`blackjack_3d.gd` `_build_opponent`가 모델이 있으면 임시 모형을 건너뜀). 다 바꾼 뒤 `placeholder_monsters.gd`는 지운다
+- 4층 라이어 다이스 (아라크네 사서, 가고일 꼬마) — `src/table/liars_dice_3d.gd`, 규칙/AI는 `src/core/liars_dice.gd`. 시안 단계(화면 승인 대기 · 브랜치 `floor4-liars-dice`). 몬스터 3D는 임시 모형(`placeholder_monsters.gd`의 `_arachne`, `_gargoyle`), 2D/초상화/주사위 그림은 `tools/make_floor4_art.py`. Tripo 모델이 오면 `assets/models/arachne.glb`, `gargoyle.glb`로 넣고 `MODELS`에 추가하고 `PlaceholderMonsters.ARTS`에서 뺀다. 버릇 애니메이션(안경·날개)은 임시 모형의 부품을 움직이므로, 모델로 바꾸면 기본 버릇(`tap`/`giggle`)으로 돌아간다 — 모델에 맞춰 다시 짤 것
+- 판 사이 흐름(홀덤·블랙잭·라이어 다이스): 판이 끝나면 배너만 뜨고 `_after_hand`가 다음 판을 저절로 돌린다. 결과 카드는 승부가 끝날 때만. 판 중간에 나가는 건 `_get_up_button`
 - 층 화면 2D 픽셀 (`src/explore/floor_2d.gd`), 계단, 따라다니는 동료, 1층 악명 제단
 - 성장: 현상금, 층별 판돈, 악명 영구 강화(저장), 동료 능력(런 전체에서 한 번씩만)
 - 3D 캐릭터: 사용자가 Tripo로 뽑은 GLB를 `tools/model_shrink`로 줄이고 뼈대를 넣어 `assets/models/`에 둠
@@ -21,7 +23,7 @@ Soul Stakes (마왕성의 도박사): 마왕성 40층을 도박으로 올라가�
 | 1 | 홀덤 (완료) |
 | 2 | 홀짝 (완료) |
 | 3 | **블랙잭** (시안, 화면 승인 대기 · 브랜치 `floor3-blackjack`) |
-| 4 | 라이어 다이스 |
+| 4 | **라이어 다이스** (시안, 화면 승인 대기 · 브랜치 `floor4-liars-dice`) |
 | 5 | 휴식층: 경마, 슬롯, 대소 주사위, 스크래치 복권. 영혼 칩을 조금씩 건다(한 판 최대 금액 제한) |
 | 6~9 | 1~4층 게임 순서 반복, 더 센 몬스터 |
 | 10 | 보스: 포커(홀덤). 보스 전용 스킬, 더 강한 심리전 |
@@ -57,9 +59,12 @@ xvfb-run godot --path . --rendering-driver opengl3 --resolution 1280x720 --scrip
 # 아트/음악 다시 만들기 (주의: 전부 다시 돌리면 기존 PNG가 바이트 단위로 바뀐다. 필요한 것만)
 python3 tools/make_sprites.py && python3 tools/make_table_art.py && python3 tools/make_title_art.py && python3 tools/make_music.py
 python3 tools/make_floor3_art.py   # 3층 배경, 갑옷/케르베로스 2D와 임시 초상화만
+python3 tools/make_floor4_art.py   # 4층 배경, 아라크네/가고일 2D, 임시 초상화, 주사위 그림만
 
 # 3층 시안 스크린샷 (덱을 쌓아서 같은 장면을 찍는다)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_floor3.gd -- /workspace/soulstakes_f3_mockups
+# 4층 시안 (주사위를 쌓아서 찍는다)
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_floor4.gd -- /workspace/soulstakes_f4_mockups
 
 # 윈도우 exe (export_presets.cfg의 "Windows Desktop", windows 템플릿 필요)
 godot --headless --path . --export-release "Windows Desktop" build/windows/SoulStakes.exe

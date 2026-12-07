@@ -66,22 +66,23 @@ func _initialize() -> void:
 	table._use_companion("imp")
 	await _seconds(0.4)
 	_shot("11_companion_imp_whisper.png")
+	table.game.stacked = [[2, 4, 4, 3, 6], [3, 3, 2, 5, 6]]
 	table._doubt_button.pressed.emit()
 	await _wait(func() -> bool: return table._reveal_label.visible)
 	await _seconds(0.5)
 	_shot("12_showdown_cups_open.png")
-	await _wait(func() -> bool: return table._result_panel.visible)
-	await _seconds(1.8)
-	_shot("13_result.png")
+	# Between hands: a banner, then the next deal comes on its own (no result card).
+	await _wait(func() -> bool: return table.phase == table.Phase.RESULT)
+	await _seconds(0.2)
+	_shot("13_between_hands_banner.png")
 	table._toggle_notebook()
-	await _seconds(0.3)
+	await _seconds(0.25)
 	_shot("14_notebook.png")
 	table._toggle_notebook()
 
-	# Round 2: the arachne opens. The mimic rerolls, the armor raises its shield, the
-	# cerberus sniffs.
-	table.game.stacked = [[2, 4, 4, 3, 6], [3, 3, 2, 5, 6]]
-	table._next_button.pressed.emit()
+	# Round 2 deals itself; the arachne opens. The mimic rerolls, the armor raises its
+	# shield, the cerberus sniffs.
+	await _wait(func() -> bool: return table.phase == table.Phase.DEALING)
 	await _wait(func() -> bool: return table._player_can_act())
 	await _seconds(0.4)
 	table.game.rng.seed = 7
@@ -101,28 +102,34 @@ func _initialize() -> void:
 	await _wait(func() -> bool: return table.phase == table.Phase.SHOWDOWN or table._player_can_act())
 	await _seconds(0.25)
 	_shot("18_monster_says_lie.png")
-	await _wait(func() -> bool: return table._result_panel.visible)
-	await _seconds(1.8)
-	_shot("19_result_shield.png")
-	table._leave_button.pressed.emit()
+	await _wait(func() -> bool: return table.phase == table.Phase.RESULT)
+	await _seconds(0.2)
+	_shot("19_shield_banner.png")
+	table._get_up_button.pressed.emit()
 	await _seconds(1.5)
 
-	# The gargoyle on weak dice: its wings flutter when it bluffs.
+	# The gargoyle on weak dice: its wings flutter when it bluffs. Then it goes broke on a
+	# doubt, which brings up the match-end card.
 	game.enter_table("gargoyle", Vector2(224, 122))
 	table = await _table("LiarsDice3D")
-	if await _hunt_tell(table, "_flap_left", [[2, 3, 4, 5, 6], [2, 3, 4, 5, 3]], Vector2i(3, 6), 0.18):
+	if await _hunt_tell(table, "_flap_left", [[2, 3, 4, 5, 2], [2, 3, 4, 5, 3]], Vector2i(3, 6), 0.12):
 		_shot("20_tell_gargoyle_wings.png")
 		await _wait(func() -> bool: return table._player_can_act())
 		await _seconds(0.3)
 		_shot("21_gargoyle_table.png")
+		table.opp_stack = table.stake
 		table._doubt_button.pressed.emit()
-		await _wait(func() -> bool: return table._result_panel.visible)
+		await _wait(func() -> bool: return table._result_panel.visible, 15.0)
 		await _seconds(1.8)
+		_shot("22_match_end_result.png")
 		table._toggle_notebook()
 		await _seconds(0.3)
-		_shot("22_result_notebook_gargoyle.png")
+		_shot("23_notebook_gargoyle.png")
 		table._toggle_notebook()
-	table._leave_button.pressed.emit()
+	if table._result_panel.visible:
+		table._leave_button.pressed.emit()
+	else:
+		table._get_up_button.pressed.emit()
 	await _seconds(1.5)
 
 	# Back at the arachne's table on strong dice: she pushes her glasses up when her own
@@ -131,34 +138,76 @@ func _initialize() -> void:
 	table = await _table("LiarsDice3D")
 	if await _hunt_tell(table, "_push_left", [[5, 5, 2, 3, 4], [6, 6, 1, 6, 2]], Vector2i(2, 5), 0.42):
 		_shot("08_tell_arachne_glasses.png")
-		await _wait(func() -> bool: return table._result_panel.visible or table._player_can_act())
-		await _seconds(1.0)
+		await _wait(func() -> bool: return table._player_can_act())
+		table._doubt_button.pressed.emit()
+		await _wait(func() -> bool: return table.phase == table.Phase.RESULT)
+		await _seconds(0.3)
 		table._toggle_notebook()
 		await _seconds(0.3)
-		_shot("23_notebook_after_glasses.png")
+		_shot("24_notebook_after_glasses.png")
+
+	# The armor's and the cerberus's new skills at the hold'em and odd-even tables.
+	table._get_up_button.pressed.emit()
+	await _seconds(1.5)
+	game.companion_charges["armor"] = 1
+	game.companion_charges["cerberus"] = 1
+	game.floor_number = 1
+	game.enter_table("goblin", Vector2(96, 122))
+	table = await _table("Table3D")
+	if table._overlay.visible:
+		table._overlay_skip.pressed.emit()
+	await _wait(func() -> bool: return table._can_use_companion("armor") and not table._fold_button.disabled)
+	await _seconds(0.4)
+	table._use_companion("armor")
+	await _seconds(0.4)
+	_shot("25_holdem_armor_cover.png")
+	table._use_companion("cerberus")
+	await _seconds(0.4)
+	_shot("26_holdem_cerberus_smell.png")
+	table._fold_button.pressed.emit()
+	await _wait(func() -> bool: return table.phase == table.Phase.RESULT)
+	await _seconds(0.3)
+	_shot("27_holdem_covered_fold.png")
+	table._get_up_button.pressed.emit()
+	await _seconds(1.5)
+	game.companion_charges["armor"] = 1
+	game.companion_charges["cerberus"] = 1
+	game.floor_number = 2
+	game.enter_table("imp", Vector2(96, 122))
+	table = await _table("OddEven3D")
+	if table._overlay.visible:
+		table._overlay_skip.pressed.emit()
+	await _wait(func() -> bool: return table._can_use_companion("cerberus"), 20.0)
+	await _seconds(0.4)
+	table._use_companion("cerberus")
+	await _seconds(0.4)
+	_shot("28_oddeven_cerberus_smell.png")
+	table._use_companion("armor")
+	await _seconds(0.3)
+	_shot("29_oddeven_armor_shield.png")
 	quit()
 
 
 ## Plays rounds until the monster shows the tell whose timer is `timer_name`, then waits
-## `settle` seconds so the pose is mid-move. Each failed round is ended with a doubt.
+## `settle` seconds so the pose is mid-move. A round without it ends in a doubt and the
+## next one deals itself.
 func _hunt_tell(table: Node, timer_name: String, rolls: Array, opening: Vector2i, settle: float) -> bool:
+	table.game.stacked = rolls.duplicate(true)
 	for attempt in 12:
-		table.game.stacked = rolls.duplicate(true)
-		if attempt > 0:
-			table._next_button.pressed.emit()
 		await _wait(func() -> bool: return table._player_can_act())
 		if table.bid == table.NO_BID:
 			table._sel_face = opening.y
 			table._sel_qty = opening.x
 			table._bid_button.pressed.emit()
-		await _wait(func() -> bool: return float(table.get(timer_name)) > 0.0 or table._player_can_act() or table._result_panel.visible)
+		await _wait(func() -> bool: return float(table.get(timer_name)) > 0.0 or table._player_can_act() or table.phase == table.Phase.RESULT)
 		if float(table.get(timer_name)) > 0.0:
 			await _seconds(settle)
 			return true
+		table.game.stacked = rolls.duplicate(true)
 		if table._player_can_act():
 			table._doubt_button.pressed.emit()
-		await _wait(func() -> bool: return table._result_panel.visible)
-		await _seconds(0.3)
+		await _wait(func() -> bool: return table.phase == table.Phase.RESULT)
+		await _wait(func() -> bool: return table.phase != table.Phase.RESULT)
 	print("SHOT note: no ", timer_name, " tell in 12 rounds")
 	return false
 
@@ -166,7 +215,7 @@ func _hunt_tell(table: Node, timer_name: String, rolls: Array, opening: Vector2i
 func _table(scene_name: String) -> Node:
 	for i in 400:
 		await process_frame
-		if current_scene != null and current_scene.name == scene_name and current_scene.get("game") != null:
+		if current_scene != null and current_scene.name == scene_name and current_scene.get("_result_panel") != null:
 			return current_scene
 	push_error("SHOT: table did not open")
 	quit(1)
