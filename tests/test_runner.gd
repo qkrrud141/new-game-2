@@ -44,6 +44,13 @@ func _initialize() -> void:
 		"test_blackjack_monster_reads",
 		"test_blackjack_tells",
 		"test_blackjack_floor_setup",
+		"test_liars_dice_rules",
+		"test_liars_dice_odds_and_plans",
+		"test_liars_dice_monster_reads",
+		"test_liars_dice_bids_are_legal",
+		"test_liars_dice_tells",
+		"test_liars_dice_floor_setup",
+		"test_armor_and_cerberus_everywhere",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -762,4 +769,227 @@ func test_blackjack_floor_setup() -> bool:
 	var notebook := TellNotebook.new()
 	notebook.record("armor", "helmet", OpponentAI.Plan.BLUFF)
 	check(notebook.summary("armor")[0].begins_with("투구 들썩 1번"), "the notebook writes the helmet habit")
+	return true
+
+
+# ---------------------------------------------------------------- floor 4: liar's dice
+
+func _ld(personality: int, seed_value: int) -> LiarsDice:
+	return LiarsDice.new(OpponentAI.new(personality, "m", seed_value), seed_value + 1)
+
+
+func test_liars_dice_rules() -> bool:
+	check_eq(LiarsDice.count([1, 5, 5, 2, 6], 5), 3, "ones are wild: two fives and a one make three")
+	check_eq(LiarsDice.count([2, 3, 4, 6, 6], 5), 0, "no fives, no wilds")
+	check_eq(LiarsDice.count([1, 1, 1, 1, 1], 2), 5, "all wild counts for every face")
+	var none := Vector2i.ZERO
+	check(LiarsDice.is_raise(Vector2i(1, 2), none), "any bid opens")
+	check(not LiarsDice.is_raise(Vector2i(2, 1), none), "nobody bids on ones")
+	check(not LiarsDice.is_raise(Vector2i(11, 3), none), "at most ten dice")
+	check(LiarsDice.is_raise(Vector2i(3, 5), Vector2i(3, 4)), "same count, higher face is a raise")
+	check(LiarsDice.is_raise(Vector2i(4, 2), Vector2i(3, 6)), "more dice is a raise, any face")
+	check(not LiarsDice.is_raise(Vector2i(3, 4), Vector2i(3, 4)), "the same bid is not a raise")
+	check(not LiarsDice.is_raise(Vector2i(3, 3), Vector2i(3, 4)), "same count, lower face is not")
+	check(not LiarsDice.can_raise(Vector2i(10, 6)), "ten sixes cannot be topped")
+	check(LiarsDice.can_raise(Vector2i(10, 5)), "ten fives can (ten sixes)")
+	check_eq(LiarsDice.min_quantity(5, Vector2i(3, 4)), 3, "a higher face keeps the count")
+	check_eq(LiarsDice.min_quantity(3, Vector2i(3, 4)), 4, "a lower face needs one more die")
+	check_eq(LiarsDice.min_quantity(3, Vector2i(10, 4)), 0, "no legal bid left for a lower face at ten")
+	check_eq(LiarsDice.raises(Vector2i(2, 5), 3).size(), 6, "after two fives: two sixes and five bids of three")
+	check_eq(LiarsDice.bid_text(Vector2i(4, 5)), "5가 4개", "bids read as face and count")
+	check_eq(LiarsDice.bid_text(Vector2i(2, 6)), "6이 2개", "six takes 이, the way 육 is read")
+	check_eq(LiarsDice.bid_text(Vector2i(3, 3)), "3이 3개", "three takes 이, the way 삼 is read")
+	check_eq(LiarsDice.bid_text(Vector2i(2, 4)), "4가 2개", "four takes 가, the way 사 is read")
+	check_eq(LiarsDice.best_face([1, 3, 3, 6, 2]), 3, "the face held most (wilds count everywhere)")
+	check_eq(LiarsDice.best_face([1, 2, 3, 4, 5]), 5, "ties go to the higher face")
+	var game := _ld(OpponentAI.Personality.ARACHNE, 21)
+	game.stacked = [[1, 2, 3, 4, 5]]
+	check_eq(game.roll(), [1, 2, 3, 4, 5], "a stacked roll comes out first")
+	check_eq(game.roll().size(), 5, "then five random dice")
+	return true
+
+
+func test_liars_dice_odds_and_plans() -> bool:
+	check(is_equal_approx(LiarsDice.chance_at_least(0, 5, 0.33), 1.0), "needing nothing is certain")
+	check(is_equal_approx(LiarsDice.chance_at_least(6, 5, 0.9), 0.0), "six hits from five dice never happen")
+	check(absf(LiarsDice.chance_at_least(1, 5, 1.0 / 3.0) - (1.0 - pow(2.0 / 3.0, 5))) < 0.0001, "at least one in five")
+	check(absf(LiarsDice.chance_at_least(5, 5, 0.5) - 0.03125) < 0.0001, "all five at even odds")
+	var own := [5, 5, 1, 2, 3]
+	check_eq(LiarsDice.plan_for(Vector2i(3, 5), own), OpponentAI.Plan.STRONG, "own dice cover the bid: strong")
+	check_eq(LiarsDice.plan_for(Vector2i(4, 5), own), OpponentAI.Plan.MEDIUM, "one hidden die needed: medium")
+	check_eq(LiarsDice.plan_for(Vector2i(5, 5), own), OpponentAI.Plan.BLUFF, "two hidden dice needed: bluff")
+	check_eq(LiarsDice.plan_for(Vector2i(1, 6), [2, 2, 3, 3, 4]), OpponentAI.Plan.BLUFF, "a face it holds none of: bluff")
+	return true
+
+
+func test_liars_dice_monster_reads() -> bool:
+	var own := [2, 3, 4, 6, 6]
+	# A player who names faces they hold gets believed on those faces.
+	var trusting := _ld(OpponentAI.Personality.ARACHNE, 31)
+	var wary := _ld(OpponentAI.Personality.ARACHNE, 32)
+	for i in 4:
+		trusting.learn_showdown([5, 5, 5, 2, 3], [Vector2i(2, 5)])
+		wary.learn_showdown([2, 2, 3, 3, 4], [Vector2i(2, 5)])
+	check(trusting.face_honesty() > 0.75 and wary.face_honesty() < 0.3, "it learns whether named faces are real (%.2f vs %.2f)" % [trusting.face_honesty(), wary.face_honesty()])
+	check(trusting.belief(5, [5]) > LiarsDice.BASE_P and wary.belief(5, [5]) < LiarsDice.BASE_P, "and believes the named face more or less")
+	check(is_equal_approx(trusting.belief(4, [5]), LiarsDice.BASE_P), "faces the player did not name stay at even odds")
+	check(trusting.chance_true(Vector2i(3, 5), own, [5]) > wary.chance_true(Vector2i(3, 5), own, [5]), "so the same bid looks truer from an honest player")
+	check(trusting.chance_true(Vector2i(2, 6), own, []) == 1.0, "its own dice can make a bid certain")
+	check_eq(trusting.read_kind("bid", Vector2i(3, 5), [5]), "read_honest", "it says it trusts an honest player")
+	# A player whose bids lean on dice they do not have gets doubted.
+	var fresh := _ld(OpponentAI.Personality.ARACHNE, 33)
+	var burned := _ld(OpponentAI.Personality.ARACHNE, 34)
+	for i in 4:
+		burned.learn_showdown([2, 3, 4, 6, 6], [Vector2i(3, 5), Vector2i(4, 5)])
+	check(burned.inflate_rate() > fresh.inflate_rate(), "inflated bids are remembered (%.2f vs %.2f)" % [burned.inflate_rate(), fresh.inflate_rate()])
+	var doubts_fresh := 0
+	var doubts_burned := 0
+	for face in range(2, 7):
+		for q in range(2, 6):
+			var b := Vector2i(q, face)
+			if fresh.should_doubt(b, own, [face]):
+				doubts_fresh += 1
+			if burned.should_doubt(b, own, [face]):
+				doubts_burned += 1
+	check(doubts_burned > doubts_fresh, "and doubted more (%d vs %d of 20 bids)" % [doubts_burned, doubts_fresh])
+	check_eq(burned.read_kind("doubt"), "read_liar", "it says why it doubts")
+	check(burned.should_doubt(Vector2i(10, 6), own, []), "nothing tops ten sixes, so it must doubt")
+	check(not fresh.should_doubt(Vector2i.ZERO, own, []), "nothing to doubt before a bid")
+	# A player who never says "lie!" gets bluffed.
+	var timid := _ld(OpponentAI.Personality.ARACHNE, 35)
+	var bold := _ld(OpponentAI.Personality.ARACHNE, 36)
+	for i in 8:
+		timid.note_player_turn(false)
+		bold.note_player_turn(i % 2 == 0)
+	var bluffs_timid := 0
+	var bluffs_bold := 0
+	for i in 400:
+		if timid.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			bluffs_timid += 1
+		if bold.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			bluffs_bold += 1
+	check(bluffs_timid > bluffs_bold + 40, "it bluffs a player who never doubts (%d vs %d)" % [bluffs_timid, bluffs_bold])
+	check_eq(timid.read_kind("bluff"), "read_timid", "and says so")
+	check_eq(bold.read_kind("bluff"), "", "but not to a player who doubts")
+	# Styles: the gargoyle bluffs and pushes more than the careful arachne.
+	var spider := _ld(OpponentAI.Personality.ARACHNE, 37)
+	var stone := _ld(OpponentAI.Personality.GARGOYLE, 38)
+	var spider_bluffs := 0
+	var stone_bluffs := 0
+	for i in 400:
+		if spider.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			spider_bluffs += 1
+		if stone.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			stone_bluffs += 1
+	check(stone_bluffs > spider_bluffs + 40, "the gargoyle bluffs more than the arachne (%d vs %d)" % [stone_bluffs, spider_bluffs])
+	var honest := spider.choose_bid(Vector2i.ZERO, [6, 6, 1, 2, 3], [])
+	if not honest["bluff"]:
+		check_eq(honest["bid"].y, 6, "an honest opening names its best face")
+	# Tilt makes it bluff more.
+	var calm := _ld(OpponentAI.Personality.ARACHNE, 39)
+	var hot := _ld(OpponentAI.Personality.ARACHNE, 40)
+	hot.ai.add_tilt(2)
+	var calm_bluffs := 0
+	var hot_bluffs := 0
+	for i in 400:
+		if calm.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			calm_bluffs += 1
+		if hot.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			hot_bluffs += 1
+	check(hot_bluffs > calm_bluffs, "a tilted monster bluffs more (%d vs %d)" % [hot_bluffs, calm_bluffs])
+	return true
+
+
+func test_liars_dice_bids_are_legal() -> bool:
+	for personality in [OpponentAI.Personality.ARACHNE, OpponentAI.Personality.GARGOYLE]:
+		var game := _ld(personality, 41 + personality)
+		var bad := 0
+		var rounds := 0
+		for r in 200:
+			var own := game.roll()
+			var prev := Vector2i.ZERO
+			for turn in 30:
+				if not LiarsDice.can_raise(prev):
+					break
+				var pick := game.choose_bid(prev, own, [])
+				var b: Vector2i = pick["bid"]
+				if not LiarsDice.is_raise(b, prev) or pick["plan"] != LiarsDice.plan_for(b, own):
+					bad += 1
+				prev = b
+			rounds += 1
+		check_eq(bad, 0, "every monster bid is a legal raise with the right plan (%d rounds)" % rounds)
+	return true
+
+
+func test_liars_dice_tells() -> bool:
+	var spider := OpponentAI.new(OpponentAI.Personality.ARACHNE, "a", 51)
+	var stone := OpponentAI.new(OpponentAI.Personality.GARGOYLE, "g", 52)
+	var glasses_strong := 0
+	var glasses_bluff := 0
+	var wings_bluff := 0
+	var wings_strong := 0
+	for i in 1000:
+		if spider.tell_for(OpponentAI.Plan.STRONG) == "glasses":
+			glasses_strong += 1
+		if spider.tell_for(OpponentAI.Plan.BLUFF) == "glasses":
+			glasses_bluff += 1
+		if stone.tell_for(OpponentAI.Plan.BLUFF) == "wings":
+			wings_bluff += 1
+		if stone.tell_for(OpponentAI.Plan.STRONG) == "wings":
+			wings_strong += 1
+	check(glasses_strong > 600 and glasses_bluff < 250, "the glasses go up on a backed bid (%d vs %d)" % [glasses_strong, glasses_bluff])
+	check(wings_bluff > 600 and wings_strong < 250, "the wings flutter on a bluff (%d vs %d)" % [wings_bluff, wings_strong])
+	check(spider.profile()["label"] == "신중파" and stone.profile()["label"] == "허세꾼", "a careful one and a bluffer")
+	for kind in ["greet", "raise", "call", "win", "lose", "tilt", "read_liar", "read_honest", "read_timid"]:
+		check(spider.line_for(kind) != "" and stone.line_for(kind) != "", "both have a %s line" % kind)
+	return true
+
+
+func test_liars_dice_floor_setup() -> bool:
+	var game: Node = root.get_node("Game")
+	check(game.GAME_SCENES.has("liar") and ResourceLoader.exists(game.GAME_SCENES["liar"]), "liar's dice has a table scene")
+	check_eq(game.FLOOR_GAMES[4], "liar", "floor 4 plays liar's dice")
+	var floor4: Dictionary = game.FLOORS[4]
+	check_eq(floor4["opponents"], ["arachne", "gargoyle"], "floor 4 has the arachne and the gargoyle")
+	check_eq(floor4["area"], "금서 서고", "floor 4 is the forbidden archive")
+	check(game.LAST_BUILT_FLOOR >= 4, "floor 4 is built")
+	for id in floor4["opponents"]:
+		check(game.opponents.has(id), "%s is a known opponent" % id)
+		check(game.COMPANION_SKILLS.has(id), "%s can join as a companion" % id)
+		check(PlaceholderMonsters.has(game.opponents[id]["art"]), "%s has a stand-in body until its model arrives" % id)
+		check(ResourceLoader.exists("res://assets/table/%s_idle.png" % game.opponents[id]["art"]), "%s has table portraits" % id)
+		check(ResourceLoader.exists("res://assets/sprites/%s_0.png" % game.opponents[id]["art"]), "%s has a floor sprite" % id)
+	for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus", "arachne", "gargoyle"]:
+		var skill: Dictionary = game.companion_skill(id, "liar")
+		check(skill["skill"] != "" and skill["desc"] != "", "%s has a liar's dice ability (%s)" % [id, skill["skill"]])
+		check_eq(skill["charges"], 1, "%s's ability works once per run" % id)
+	for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus"]:
+		check(game.companion_skill(id, "liar")["desc"] != game.companion_skill(id, "blackjack")["desc"], "%s's dice ability differs from blackjack" % id)
+	for face in range(1, 7):
+		check(ResourceLoader.exists("res://assets/table/dice/die_%d.png" % face), "die face %d is drawn" % face)
+	for art in ["arachne", "gargoyle"]:
+		var body := PlaceholderMonsters.build(art)
+		var parts: Dictionary = body.get_meta("parts")
+		check(not (body.get_meta("paint") as Array).is_empty(), "%s's stand-in can blush when tilted" % art)
+		for key in ({"arachne": ["glasses", "arm_r"], "gargoyle": ["wing_l", "wing_r"]}[art] as Array):
+			check(parts.has(key), "%s's habit part %s exists" % [art, key])
+		body.free()
+	var notebook := TellNotebook.new()
+	notebook.record("arachne", "glasses", OpponentAI.Plan.STRONG)
+	notebook.record("gargoyle", "wings", OpponentAI.Plan.BLUFF)
+	check(notebook.summary("arachne")[0].begins_with("안경 올리기 1번"), "the notebook writes the glasses habit")
+	check(notebook.summary("gargoyle")[0].begins_with("날개 파닥 1번"), "the notebook writes the wings habit")
+	return true
+
+
+## The floor-3 companions now have hold'em and odd-even abilities too, not just blackjack.
+func test_armor_and_cerberus_everywhere() -> bool:
+	var game: Node = root.get_node("Game")
+	for id in ["armor", "cerberus"]:
+		var seen := {}
+		for g in ["holdem", "oddeven", "blackjack", "liar"]:
+			var skill: Dictionary = game.companion_skill(id, g)
+			check(game.GAME_SKILLS[g].has(id), "%s has its own %s ability" % [id, g])
+			seen[skill["desc"]] = true
+		check_eq(seen.size(), 4, "%s does something different in each game" % id)
 	return true
