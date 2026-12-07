@@ -5,7 +5,7 @@ extends RefCounted
 ## and its tell (a visible habit). Each personality has one signature tell that is
 ## usually, but not always, honest. Reading that tell is the core skill of the game.
 
-enum Personality { CALCULATOR, BLUFFER, MIMIC, IMP, ARMOR, CERBERUS, ARACHNE, GARGOYLE }
+enum Personality { CALCULATOR, BLUFFER, MIMIC, IMP, ARMOR, CERBERUS, ARACHNE, GARGOYLE, ORC, GNOLL }
 enum Plan { STRONG, MEDIUM, BLUFF, WEAK }
 
 const PROFILES := {
@@ -91,6 +91,31 @@ const PROFILES := {
 		"tell_when_false": 0.14,
 		"tell_means": Plan.BLUFF,
 	},
+	# Floor 6 (hold'em with a face-down flop card): from here on a monster also has a fake tell,
+	# a gesture that looks like its habit but means nothing. It shows with chance "fake_rate"
+	# on a hand where the real habit did not show.
+	Personality.ORC: {
+		"label": "신중파",
+		"bluff_rate": 0.15,
+		"looseness": 0.0,
+		"tell": "apron",
+		"tell_when_true": 0.75,
+		"tell_when_false": 0.15,
+		"tell_means": Plan.STRONG,
+		"fake_tell": "neck_crack",
+		"fake_rate": 0.10,
+	},
+	Personality.GNOLL: {
+		"label": "허세꾼",
+		"bluff_rate": 0.45,
+		"looseness": 0.12,
+		"tell": "fang",
+		"tell_when_true": 0.75,
+		"tell_when_false": 0.15,
+		"tell_means": Plan.BLUFF,
+		"fake_tell": "ear",
+		"fake_rate": 0.10,
+	},
 }
 
 const TELL_TEXT := {
@@ -102,6 +127,10 @@ const TELL_TEXT := {
 	"wag": "꼬리를 붕붕 흔든다",
 	"glasses": "안경을 쓱 밀어 올린다",
 	"wings": "돌날개를 파닥거린다",
+	"apron": "가죽 앞치마 매듭을 만지작거린다",
+	"neck_crack": "목을 우두둑 꺾는다",
+	"fang": "송곳니를 날름 핥는다",
+	"ear": "귀를 쫑긋 세운다",
 	"": "딱히 눈에 띄는 버릇이 없다",
 }
 
@@ -114,6 +143,10 @@ const TELL_SHORT := {
 	"wag": "꼬리 흔들기",
 	"glasses": "안경 올리기",
 	"wings": "날개 파닥",
+	"apron": "앞치마 매듭",
+	"neck_crack": "목 우두둑",
+	"fang": "송곳니 핥기",
+	"ear": "귀 쫑긋",
 }
 
 const LINES := {
@@ -213,6 +246,27 @@ const LINES := {
 		"read_honest": ["넌 정직하잖아? 그 눈 믿고 간다!", "착한 말랑이, 네 말 위에 얹는다!"],
 		"read_timid": ["넌 어차피 의심 안 하잖아? 크하!", "겁쟁이는 컵을 못 열지!"],
 	},
+	# Floor 6, the torture chamber.
+	Personality.ORC: {
+		"greet": ["앉게. 자네 습관부터 수첩에 적어 두지.", "서두를 것 없네. 여기선 시간이 넉넉하거든."],
+		"raise": ["이만큼. 올리겠네.", "수첩에 적힌 대로야. 더 걸게."],
+		"call": ["받지. 적어 두겠네.", "그 정도는 받아 주지."],
+		"check": ["천천히 보세나.", "자네 차례일세."],
+		"fold": ["이번 장은 접지.", "…기록해 두겠네."],
+		"win": ["수첩 그대로군.", "또 한 줄 적었네."],
+		"lose": ["…수첩에 없던 일이군.", "자네, 습관을 바꿨나?"],
+		"tilt": ["수첩을 찢어 버리겠네!", "더는 점잖게 안 해!"],
+	},
+	Personality.GNOLL: {
+		"greet": ["히히, 빚 받으러 왔다. 네 칩이 곧 내 빚이지.", "앉아, 앉아. 다 내놓고 가면 돼."],
+		"raise": ["더 걸어! 깎아 주지 않는다!", "히히, 이자까지 올린다!"],
+		"call": ["받는다. 어차피 내 몫이다.", "히힛, 따라 줄게."],
+		"check": ["서두르지 마. 어차피 받아 갈 거니까.", "네 차례야."],
+		"fold": ["쳇, 이번 이자는 봐준다.", "으르릉, 다음엔 두 배다."],
+		"win": ["히히히! 수금 완료!", "고맙다, 영혼 칩!"],
+		"lose": ["이, 이건 내 칩이야!", "으르릉… 장부에 없는 일이야!"],
+		"tilt": ["다 내놔! 전부!", "이자 열 배다!"],
+	},
 }
 
 const MAX_TILT := 2
@@ -263,7 +317,12 @@ func add_tilt(amount: int) -> void:
 func tell_for(plan: int) -> String:
 	var p := profile()
 	var chance: float = p["tell_when_true"] if plan == p["tell_means"] else p["tell_when_false"]
-	return p["tell"] if rng.randf() < chance else ""
+	if rng.randf() < chance:
+		return p["tell"]
+	# Floor 6 on: a look-alike gesture that means nothing, so a habit is not proof.
+	if p.has("fake_tell") and rng.randf() < float(p["fake_rate"]):
+		return p["fake_tell"]
+	return ""
 
 
 ## Chooses an action for seat 1. `player_bluff_reputation` is 0..1: how often the player's

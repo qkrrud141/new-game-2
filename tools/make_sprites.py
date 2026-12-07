@@ -283,6 +283,18 @@ THEMES = {
         "RUG": hexc("4a2a4c"),
         "RUG_DARK": hexc("361e38"),
     },
+    # Floor 6, the torture chamber: soot-black stone with a rust tint, a dull iron runner, dried-blood rugs.
+    "floor6_bg": {
+        "STONE": [hexc("34302f"), hexc("393433"), hexc("2e2a2a"), hexc("373231")],
+        "MORTAR": hexc("1c1818"),
+        "BRICK": [hexc("4e403a"), hexc("473a35"), hexc("554540"), hexc("40332f")],
+        "BRICK_MORTAR": hexc("201a18"),
+        "WALL_TOP": hexc("231d1b"),
+        "CARPET": hexc("3c3a40"),
+        "CARPET_DARK": hexc("2a2830"),
+        "RUG": hexc("4a2323"),
+        "RUG_DARK": hexc("361818"),
+    },
 }
 
 
@@ -359,6 +371,30 @@ def background(name="floor1_bg"):
                         for y in range(top, sy + 7):
                             put(img, bx, y, color)
                     rect(img, rx, sy + 7, rx + 13, sy + 8, WOOD)
+    if name == "floor6_bg":
+        # Torture racks on the side walls: a plank bed with end rollers, iron cuffs hanging on chains above.
+        for y0 in (58, 110):
+            for side in (0, 1):
+                rx = 2 if side == 0 else 305
+                rect(img, rx, y0 + 8, rx + 13, y0 + 30, WOOD_DARK)
+                rect(img, rx + 1, y0 + 9, rx + 12, y0 + 29, WOOD)
+                for ly in range(y0 + 12, y0 + 29, 4):
+                    rect(img, rx + 1, ly, rx + 12, ly + 1, WOOD_DARK)
+                rect(img, rx, y0 + 8, rx + 13, y0 + 10, IRON)
+                rect(img, rx, y0 + 28, rx + 13, y0 + 30, IRON)
+                for cx in (rx + 3, rx + 9):
+                    for cy in range(y0, y0 + 8, 2):
+                        put(img, cx, cy, IRON)
+                    rect(img, cx - 1, y0 + 6, cx + 2, y0 + 8, shade(IRON, 0.3))
+                    put(img, cx, y0 + 7, OUTLINE)
+        # A rusty cage hanging in the top wall, and iron pegs with tools.
+        for hx in (80, 244):
+            for hy in range(3, 14, 2):
+                put(img, hx, hy, IRON)
+            rect(img, hx - 5, 14, hx + 6, 26, IRON)
+            rect(img, hx - 4, 15, hx + 5, 25, hexc("1c1818"))
+            for bx in range(hx - 3, hx + 5, 3):
+                rect(img, bx, 15, bx + 1, 25, shade(IRON, 0.2))
     save(img, name)
     (STONE, MORTAR, BRICK, BRICK_MORTAR, WALL_TOP, CARPET, CARPET_DARK, RUG, RUG_DARK) = saved
 

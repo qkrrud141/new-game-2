@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/table/holdem_down_3d.gd" id="1_down"]
+
+[node name="HoldemDown3D" type="Node3D"]
+script = ExtResource("1_down")

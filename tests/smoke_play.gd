@@ -382,7 +382,7 @@ func _play_rest_floor(game: Node) -> void:
 	_check(game.floor_number == 5, "tapping floor 4's open stairs climbs to floor 5")
 	_check(current_scene != null and current_scene.name == "RestFloor2D", "floor 5 opens the rest floor")
 	_check(current_scene != null and current_scene.tables.size() == 4, "the rest floor has four booths")
-	_check(game.all_defeated() and not game.can_go_up(), "the rest floor's stairs are open (floor 6 is not built yet)")
+	_check(game.all_defeated() and game.can_go_up() == (game.LAST_BUILT_FLOOR > 5), "the rest floor's stairs follow the last built floor")
 	var tap := InputEventMouseButton.new()
 	tap.button_index = MOUSE_BUTTON_LEFT
 	tap.pressed = true

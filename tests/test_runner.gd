@@ -52,6 +52,8 @@ func _initialize() -> void:
 		"test_liars_dice_floor_setup",
 		"test_armor_and_cerberus_everywhere",
 		"test_rest_floor",
+		"test_floor6_setup",
+		"test_floor6_fake_tells",
 		"test_opening_story_script",
 		"test_opening_story_scene_flow",
 		"test_opening_story_seen_flag",
@@ -996,6 +998,58 @@ func test_armor_and_cerberus_everywhere() -> bool:
 			check(game.GAME_SKILLS[g].has(id), "%s has its own %s ability" % [id, g])
 			seen[skill["desc"]] = true
 		check_eq(seen.size(), 4, "%s does something different in each game" % id)
+	return true
+
+
+## Floor 6 (WIP): the torture chamber, hold'em with one flop card face down.
+func test_floor6_setup() -> bool:
+	var game: Node = root.get_node("Game")
+	check_eq(game.FLOOR_GAMES[6], "holdem_down", "floor 6 plays hold'em with a face-down flop card")
+	check(game.GAME_SCENES.has("holdem_down") and ResourceLoader.exists(game.GAME_SCENES["holdem_down"]), "floor 6 has a table scene")
+	var floor6: Dictionary = game.FLOORS[6]
+	check_eq(floor6["opponents"], ["orc", "gnoll"], "floor 6 has the orc and the gnoll")
+	check_eq(floor6["area"], "고문실", "floor 6 is the torture chamber")
+	check_eq(floor6["blinds"], [6, 12], "floor 6 blinds are n/2n")
+	check_eq(game.opponents["orc"]["chips"], 104, "orc chips follow FLOORS_20.md 5-2")
+	check_eq(game.opponents["gnoll"]["chips"], 96, "gnoll chips follow FLOORS_20.md 5-2")
+	check_eq(game.opponents["orc"]["bounty"], 48, "orc bounty")
+	for id in floor6["opponents"]:
+		var art: String = game.opponents[id]["art"]
+		check(PlaceholderMonstersF6.has(art), "%s has a stand-in body" % id)
+		check(ResourceLoader.exists("res://assets/table/%s_idle.png" % art), "%s has table portraits" % id)
+		check(ResourceLoader.exists("res://assets/sprites/%s_0.png" % art), "%s has a floor sprite" % id)
+		check(game.COMPANION_SKILLS.has(id), "%s can join as a companion" % id)
+	check(ResourceLoader.exists("res://assets/sprites/floor6_bg.png"), "floor 6 has its room")
+	for art in ["orc", "gnoll"]:
+		var body := PlaceholderMonstersF6.build(art)
+		var parts: Dictionary = body.get_meta("parts")
+		check(not (body.get_meta("paint") as Array).is_empty(), "%s's stand-in can redden when tilted" % art)
+		for key in ({"orc": ["arm_r", "head", "ledger"], "gnoll": ["tongue", "ear_l", "ear_r", "head"]}[art] as Array):
+			check(parts.has(key), "%s's habit part %s exists" % [art, key])
+		body.free()
+	# Holdem skills still apply on floor 6.
+	check_eq(game.companion_skill("armor", "holdem_down")["desc"], game.companion_skill("armor", "holdem")["desc"], "floor 6 uses the hold'em companion skills")
+	return true
+
+
+## From floor 6 a monster also shows a look-alike habit that means nothing.
+func test_floor6_fake_tells() -> bool:
+	for pair in [[OpponentAI.Personality.ORC, "apron", "neck_crack"], [OpponentAI.Personality.GNOLL, "fang", "ear"]]:
+		var ai := OpponentAI.new(pair[0], "x", 11)
+		var counts := {}
+		for i in 4000:
+			var plan: int = [OpponentAI.Plan.STRONG, OpponentAI.Plan.BLUFF, OpponentAI.Plan.WEAK][i % 3]
+			var tell := ai.tell_for(plan)
+			counts[tell] = int(counts.get(tell, 0)) + 1
+		check(counts.has(pair[1]) and counts.has(pair[2]) and counts.has(""), "%s shows its habit, its fake habit and nothing" % pair[1])
+		var fake_share := float(counts.get(pair[2], 0)) / 4000.0
+		check(fake_share > 0.04 and fake_share < 0.12, "the fake habit %s shows now and then (%.3f)" % [pair[2], fake_share])
+		check(OpponentAI.tell_short(pair[1]) != pair[1] and OpponentAI.tell_short(pair[2]) != pair[2], "%s and %s have notebook names" % [pair[1], pair[2]])
+	# Floor 1-5 monsters never show a fake habit.
+	var goblin := OpponentAI.new(OpponentAI.Personality.CALCULATOR, "g", 5)
+	for i in 500:
+		var tell := goblin.tell_for(OpponentAI.Plan.WEAK)
+		check(tell == "" or tell == "tap", "the goblin only taps")
 	return true
 
 

@@ -10,11 +10,12 @@ const GAME_SCENES := {
 	"oddeven": "res://scenes/oddeven_3d.tscn",
 	"blackjack": "res://scenes/blackjack_3d.tscn",
 	"liar": "res://scenes/liars_dice_3d.tscn",
+	"holdem_down": "res://scenes/holdem_down_3d.tscn",
 }
-const GAME_NAMES := {"holdem": "텍사스 홀덤", "oddeven": "홀짝", "blackjack": "블랙잭", "liar": "라이어 다이스"}
+const GAME_NAMES := {"holdem": "텍사스 홀덤", "oddeven": "홀짝", "blackjack": "블랙잭", "liar": "라이어 다이스", "holdem_down": "텍사스 홀덤"}
 ## The game each floor plays, floors 1-9 (5 is the rest floor). Floor 10 is a poker boss.
 const FLOOR_GAMES := {1: "holdem", 2: "oddeven", 3: "blackjack", 4: "liar", 5: "rest",
-	6: "holdem", 7: "oddeven", 8: "blackjack", 9: "liar", 10: "holdem"}
+	6: "holdem_down", 7: "oddeven", 8: "blackjack", 9: "liar", 10: "holdem"}
 const START_CHIPS := 30
 const FADE_TIME := 0.35
 const MUSIC := {
@@ -41,6 +42,9 @@ const COMPANION_SKILLS := {
 	# Floor 4 monsters. So far only their liar's dice skills exist (floors 6-9 add the rest).
 	"arachne": {"skill": "별 세기", "desc": "상대 컵 속 별(1)이 몇 개인지 알려 준다", "charges": 1},
 	"gargoyle": {"skill": "돌 얼굴", "desc": "이번 판 한 번, 상대가 '거짓말!'을 못 하고 더 불러야 한다", "charges": 1},
+	# Floor 6 (WIP): skills are stand-ins until the designer decides them.
+	"orc": {"skill": "기록 읽기", "desc": "상대가 이번 판에 보인 버릇이 진짜 버릇인지 알려 준다", "charges": 1},
+	"gnoll": {"skill": "수금", "desc": "이번 판에 걸어 두면, 이기는 경우 판돈의 절반을 더 받는다", "charges": 1},
 }
 ## The same companions do something that fits each game. Missing entries fall back to
 ## COMPANION_SKILLS. Uses are still shared: one per run, whatever the game.
@@ -157,6 +161,25 @@ var opponents := {
 		"color": Color(0.55, 0.58, 0.6),
 		"companion": "돌처럼 버텨 준다",
 	},
+	# Floor 6, the torture chamber (WIP): hold'em where one flop card is dealt face down.
+	"orc": {
+		"name": "오크 형리",
+		"personality": OpponentAI.Personality.ORC,
+		"chips": 104,
+		"bounty": 48,
+		"art": "orc",
+		"color": Color(0.42, 0.52, 0.3),
+		"companion": "상대의 버릇을 수첩에 적어 준다",
+	},
+	"gnoll": {
+		"name": "놀 수금꾼",
+		"personality": OpponentAI.Personality.GNOLL,
+		"chips": 96,
+		"bounty": 48,
+		"art": "gnoll",
+		"color": Color(0.58, 0.5, 0.36),
+		"companion": "빚 받듯 판돈을 더 뜯어 낸다",
+	},
 }
 
 ## Floors built so far. The rest of the 40 are in docs/GDD.md.
@@ -171,8 +194,10 @@ const FLOORS := {
 		"intro": "4층은 라이어 다이스. 선언이 진짜인지, 몸짓을 보고 가려내라."},
 	5: {"area": "마왕군 오락실", "subtitle": "휴식층 · 한 판 최대 5칩", "bg": "floor5_bg", "cold": false, "opponents": [], "rest": true,
 		"intro": "5층은 휴식층. 경마, 슬롯, 대소 주사위, 복권을 가볍게 한 판씩."},
+	6: {"area": "고문실", "subtitle": "홀덤 · 엎은 플랍 한 장", "bg": "floor6_bg", "cold": false, "opponents": ["orc", "gnoll"], "blinds": [6, 12],
+		"intro": "6층은 홀덤. 플랍 한 장이 엎어져 있다. 보이지 않는 카드를 짐작하며 몸짓을 읽어라."},
 }
-const LAST_BUILT_FLOOR := 5
+const LAST_BUILT_FLOOR := 6
 
 var soul_chips := START_CHIPS
 var floor_number := 1
@@ -307,7 +332,8 @@ func use_companion(id: String) -> bool:
 ## A companion's skill name and text for one game (falls back to the shared one).
 func companion_skill(id: String, game_id: String = "") -> Dictionary:
 	var skill: Dictionary = COMPANION_SKILLS.get(id, {"skill": "", "desc": "", "charges": 1}).duplicate()
-	var by_game: Dictionary = GAME_SKILLS.get(game_id, {})
+	# Floor 6's hold'em with a face-down flop card uses the hold'em skills.
+	var by_game: Dictionary = GAME_SKILLS.get("holdem" if game_id == "holdem_down" else game_id, {})
 	skill.merge(by_game.get(id, {}), true)
 	return skill
 
