@@ -5,7 +5,7 @@ extends RefCounted
 ## and its tell (a visible habit). Each personality has one signature tell that is
 ## usually, but not always, honest. Reading that tell is the core skill of the game.
 
-enum Personality { CALCULATOR, BLUFFER, MIMIC, IMP, ARMOR, CERBERUS }
+enum Personality { CALCULATOR, BLUFFER, MIMIC, IMP, ARMOR, CERBERUS, ARACHNE, GARGOYLE }
 enum Plan { STRONG, MEDIUM, BLUFF, WEAK }
 
 const PROFILES := {
@@ -71,6 +71,26 @@ const PROFILES := {
 		"tell_when_false": 0.14,
 		"tell_means": Plan.STRONG,
 	},
+	# Floor 4 (liar's dice) flips it back: the careful librarian pushes up her glasses when
+	# her own dice back the bid, the stone gargoyle's wings flutter when it is lying.
+	Personality.ARACHNE: {
+		"label": "신중파",
+		"bluff_rate": 0.16,
+		"looseness": 0.0,
+		"tell": "glasses",
+		"tell_when_true": 0.8,
+		"tell_when_false": 0.12,
+		"tell_means": Plan.STRONG,
+	},
+	Personality.GARGOYLE: {
+		"label": "허세꾼",
+		"bluff_rate": 0.44,
+		"looseness": 0.12,
+		"tell": "wings",
+		"tell_when_true": 0.78,
+		"tell_when_false": 0.14,
+		"tell_means": Plan.BLUFF,
+	},
 }
 
 const TELL_TEXT := {
@@ -80,6 +100,8 @@ const TELL_TEXT := {
 	"giggle": "어깨를 들썩이며 킥킥댄다",
 	"helmet": "투구가 덜컥 들썩인다",
 	"wag": "꼬리를 붕붕 흔든다",
+	"glasses": "안경을 쓱 밀어 올린다",
+	"wings": "돌날개를 파닥거린다",
 	"": "딱히 눈에 띄는 버릇이 없다",
 }
 
@@ -90,6 +112,8 @@ const TELL_SHORT := {
 	"giggle": "어깨 들썩",
 	"helmet": "투구 들썩",
 	"wag": "꼬리 흔들기",
+	"glasses": "안경 올리기",
+	"wings": "날개 파닥",
 }
 
 const LINES := {
@@ -161,6 +185,33 @@ const LINES := {
 		"read_double": ["킁킁, 그 더블 허세 냄새 나!", "또 뻥이지? 받는다 멍!"],
 		"read_scared": ["또 도망갈 거지? 멍!", "겁쟁이 냄새 난다!"],
 		"read_stand": ["너 맨날 일찍 멈추잖아!", "킁… 낮은 냄새야."],
+	},
+	# Liar's dice lines: raise = a bid, call = "lie!", fold = giving up a doubt it lost.
+	Personality.ARACHNE: {
+		"greet": ["쉿. 서고에서는 조용히. 주사위만 말하게 하죠.", "거짓말도 한 권의 책이에요. 끝까지 읽어 드리죠."],
+		"raise": ["기록대로 부르겠어요.", "각주까지 확인했어요."],
+		"call": ["거짓말. 그 문장은 틀렸어요.", "출처가 없군요. 거짓말!"],
+		"check": ["조용히 넘기죠.", "다음 장으로."],
+		"fold": ["…이번 장은 덮겠어요.", "오독이었군요."],
+		"win": ["정정할 필요 없겠네요.", "기록과 일치해요."],
+		"lose": ["이런… 오탈자가 있었네요.", "책장이 찢어졌어요."],
+		"tilt": ["금서를 펼치게 만들었군요!", "여덟 다리 전부로 덤비죠!"],
+		"read_liar": ["당신 선언은 늘 부풀려져 있었죠.", "그 숫자, 이번에도 각색이에요."],
+		"read_honest": ["당신은 가진 눈만 부르더군요. 믿고 얹죠.", "정직한 저자시네요. 그 위에 쓰겠어요."],
+		"read_timid": ["당신은 좀처럼 의심을 안 하죠.", "어차피 안 열어 볼 거잖아요?"],
+	},
+	Personality.GARGOYLE: {
+		"greet": ["크하! 돌처럼 굳은 얼굴, 못 읽을걸?", "천 년 동안 지붕에서 거짓말 연습만 했다!"],
+		"raise": ["더 불러! 크하하!", "올린다! 돌은 안 떨려!"],
+		"call": ["거짓말! 컵 열어!", "크하, 뻥이지!"],
+		"check": ["흥, 넘긴다.", "네 차례다, 말랑이."],
+		"fold": ["쳇, 금 갔네.", "이번만 봐준다!"],
+		"win": ["크하하! 돌머리가 이겼다!", "봤냐? 표정 하나 안 변했지?"],
+		"lose": ["으악, 금 갔다!", "날개가 저려서 그래!"],
+		"tilt": ["부숴 버리겠다! 다 불러!", "지붕째 떨어뜨려 주지!"],
+		"read_liar": ["또 부풀렸지? 다 보인다!", "네 숫자는 늘 바람 들었어!"],
+		"read_honest": ["넌 정직하잖아? 그 눈 믿고 간다!", "착한 말랑이, 네 말 위에 얹는다!"],
+		"read_timid": ["넌 어차피 의심 안 하잖아? 크하!", "겁쟁이는 컵을 못 열지!"],
 	},
 }
 
