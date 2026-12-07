@@ -194,6 +194,7 @@ var _env: Environment
 var _lamp: OmniLight3D
 var _lamp_parts: Array[Node3D] = []
 var _candle_light: OmniLight3D
+var _flames3d: Array[Node3D] = []
 var _torch_lights: Array[OmniLight3D] = []
 var _flickers: Array = []  # [Sprite3D, frames: Array[Texture2D], fps, phase]
 var _eyes: Array = []  # [Sprite3D, blink timer, appears at mood]
@@ -810,17 +811,14 @@ func _build_world() -> void:
 	leg.height = 0.7
 	_view.add_child(_textured(leg, "wood", Vector3(2, 1, 1), Vector3(0, 0.35, -0.35)))
 
-	# Things on the table: a candle cluster by the monster and a goblet.
-	var candles := _prop_sprite("candle_0", 0.0085, Vector3(1.0, TABLE_Y + 0.13, -0.36))
-	_view.add_child(candles)
-	_flickers.append([candles, _frames("candle_", 3), 6.0, 0.0])
+	# On the table, modelled in 3D: a brass dish of candles by the monster.
 	_candle_light = OmniLight3D.new()
 	_candle_light.position = Vector3(1.0, TABLE_Y + 0.32, -0.28)
 	_candle_light.light_color = Color(1.0, 0.7, 0.4)
 	_candle_light.light_energy = 1.0
 	_candle_light.omni_range = 1.6
 	_view.add_child(_candle_light)
-	_view.add_child(_prop_sprite("goblet", 0.0125, Vector3(-1.02, TABLE_Y + 0.1, -0.5)))
+	_view.add_child(Props3D.candle_dish(Vector3(1.0, TABLE_Y, -0.36), _flames3d))
 
 	_chip_mesh = CylinderMesh.new()
 	_chip_mesh.top_radius = 0.033
@@ -1070,6 +1068,7 @@ func _animate_world(delta: float) -> void:
 	_lamp.light_color = LAMP_WARM.lerp(LAMP_HOT, _mood * 0.7)
 	_lamp.light_energy = lerpf(2.4, 2.0, _mood) + jitter * 0.04
 	_candle_light.light_energy = 1.0 + jitter * 0.18
+	Props3D.flicker(_flames3d, _time)
 	for torch in _torch_lights:
 		torch.light_energy = 1.4 + sin(_time * 9.0 + torch.position.x) * 0.15
 	_env.ambient_light_energy = lerpf(0.55, 0.28, _mood)

@@ -535,27 +535,6 @@ def flame(d, x, y, frame, cold=False, tall=5):
     d.point((x, y - 1), fill=core)
 
 
-def candles():
-    wax, wax_dark, wax_light = hexc("e9dcc0"), hexc("b9a888"), hexc("fff6e2")
-    for frame in range(3):
-        img = Image.new("RGBA", (24, 30), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        # brass dish
-        d.ellipse((1, 24, 22, 29), fill=GOLD_DARK)
-        d.ellipse((2, 24, 21, 27), fill=GOLD)
-        d.line((5, 25, 17, 25), fill=hexc("f2d58a"))
-        for x0, height, wick in ((4, 10, 0), (9, 16, 1), (16, 7, 2)):
-            top = 25 - height
-            d.rectangle((x0, top, x0 + 3, 25), fill=wax)
-            d.line((x0 + 3, top + 1, x0 + 3, 25), fill=wax_dark)
-            d.line((x0, top, x0, top + height // 2), fill=wax_light)
-            d.point((x0 + 1, top + 2), fill=wax_light)
-            d.line((x0 + 2, top, x0 + 2, top + 3 + wick), fill=wax_light)  # drip
-            d.point((x0 + 1, top - 1), fill=INK)
-            flame(d, x0 + 1, top - 2, frame + wick)
-        save(outline(img, OUTLINE), f"candle_{frame}")
-
-
 def torches():
     for cold in (False, True):
         for frame in range(3):
@@ -576,19 +555,6 @@ def torches():
             d.ellipse((4, 5, 7, 10), fill=mid)
             d.rectangle((5, 7, 6, 9), fill=core)
             save(outline(img, OUTLINE), f"torch{'_cold' if cold else ''}_{frame}")
-
-
-def goblet():
-    img = Image.new("RGBA", (12, 16), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.polygon([(1, 1), (10, 1), (9, 6), (7, 8), (4, 8), (2, 6)], fill=GOLD)
-    d.line((2, 1, 9, 1), fill=hexc("7a1a24"))
-    d.line((3, 2, 8, 2), fill=hexc("a8283a"))
-    d.line((2, 3, 3, 6), fill=hexc("f2d58a"))
-    d.rectangle((5, 8, 6, 12), fill=GOLD_DARK)
-    d.rectangle((2, 13, 9, 14), fill=GOLD)
-    d.point((7, 4), fill=hexc("c23b3b"))  # a ruby
-    save(outline(img, OUTLINE), "goblet")
 
 
 def skull_prop():
@@ -649,9 +615,7 @@ def eyes_and_dust():
 
 def props():
     felt_top()
-    candles()
     torches()
-    goblet()
     skull_prop()
     banners()
     eyes_and_dust()

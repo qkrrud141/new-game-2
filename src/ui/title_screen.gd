@@ -35,6 +35,7 @@ var _camera: Camera3D
 var _lamp: OmniLight3D
 var _candle_light: OmniLight3D
 var _flames: Array = []
+var _candle_flames: Array[Node3D] = []
 var _skeletons := {}
 var _time := 0.0
 var _records: PanelContainer
@@ -60,6 +61,7 @@ func _process(delta: float) -> void:
 	var jitter := sin(_time * 11.0) * 0.5 + sin(_time * 17.3) * 0.5
 	_lamp.light_energy = 2.3 + jitter * 0.05
 	_candle_light.light_energy = 1.0 + jitter * 0.2
+	Props3D.flicker(_candle_flames, _time)
 	for flame in _flames:
 		var frames: Array = flame[1]
 		flame[0].texture = frames[int(_time * 6.0 + flame[2]) % frames.size()]
@@ -211,9 +213,7 @@ func _build_world() -> void:
 			piece.material_override = material
 			piece.position = Vector3(at.x, 0.842 + k * 0.014, at.y)
 			_view.add_child(piece)
-	var candles := _sprite("candle_0", 0.0085, Vector3(1.0, 0.965, -0.36))
-	_view.add_child(candles)
-	_flames.append([candles, _frames("candle_", 3), 0.0])
+	_view.add_child(Props3D.candle_dish(Vector3(1.0, 0.835, -0.36), _candle_flames))
 	_candle_light = OmniLight3D.new()
 	_candle_light.position = Vector3(1.0, 1.15, -0.28)
 	_candle_light.light_color = Color(1.0, 0.7, 0.4)
