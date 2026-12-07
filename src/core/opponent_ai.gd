@@ -5,7 +5,7 @@ extends RefCounted
 ## and its tell (a visible habit). Each personality has one signature tell that is
 ## usually, but not always, honest. Reading that tell is the core skill of the game.
 
-enum Personality { CALCULATOR, BLUFFER, MIMIC, IMP }
+enum Personality { CALCULATOR, BLUFFER, MIMIC, IMP, ARMOR, CERBERUS }
 enum Plan { STRONG, MEDIUM, BLUFF, WEAK }
 
 const PROFILES := {
@@ -51,6 +51,26 @@ const PROFILES := {
 		"tell_when_false": 0.15,
 		"tell_means": Plan.BLUFF,
 	},
+	# Floor 3 (blackjack): a by-the-book guard whose empty helmet hops when it lies,
+	# and a three-headed pup that cannot keep its tail still on a good hand.
+	Personality.ARMOR: {
+		"label": "신중파",
+		"bluff_rate": 0.14,
+		"looseness": 0.0,
+		"tell": "helmet",
+		"tell_when_true": 0.8,
+		"tell_when_false": 0.1,
+		"tell_means": Plan.BLUFF,
+	},
+	Personality.CERBERUS: {
+		"label": "허세꾼",
+		"bluff_rate": 0.42,
+		"looseness": 0.12,
+		"tell": "wag",
+		"tell_when_true": 0.78,
+		"tell_when_false": 0.14,
+		"tell_means": Plan.STRONG,
+	},
 }
 
 const TELL_TEXT := {
@@ -58,6 +78,8 @@ const TELL_TEXT := {
 	"look_away": "슬쩍 눈을 피한다",
 	"lid": "뚜껑을 덜컥거린다",
 	"giggle": "어깨를 들썩이며 킥킥댄다",
+	"helmet": "투구가 덜컥 들썩인다",
+	"wag": "꼬리를 붕붕 흔든다",
 	"": "딱히 눈에 띄는 버릇이 없다",
 }
 
@@ -66,6 +88,8 @@ const TELL_SHORT := {
 	"look_away": "눈 피하기",
 	"lid": "뚜껑 덜컥",
 	"giggle": "어깨 들썩",
+	"helmet": "투구 들썩",
+	"wag": "꼬리 흔들기",
 }
 
 const LINES := {
@@ -108,6 +132,35 @@ const LINES := {
 		"win": ["킥킥킥! 계약 성립!", "영혼 칩 잘 먹을게~"],
 		"lose": ["이, 이건 반칙이야!", "킥… 킥… 하나도 안 웃겨."],
 		"tilt": ["열받아! 다 걸어!", "악마를 화나게 했겠다?!"],
+	},
+	# Blackjack lines: raise = double, call = take a double, check = stand, fold = surrender.
+	Personality.ARMOR: {
+		"greet": ["철컹. 근무 중이다. 짧게 끝내지.", "규정대로 간다. 21을 넘기면 끝이다."],
+		"raise": ["철컹. 판을 두 배로.", "두 배. 규정 위반은 아니다."],
+		"call": ["받겠다.", "그 정도는 막아 낸다."],
+		"check": ["여기서 멈춘다.", "정지."],
+		"hit": ["한 장 더.", "보급 요청."],
+		"fold": ["후퇴한다. 전술적으로.", "이번 판은 물러선다."],
+		"win": ["임무 완수.", "규정대로다."],
+		"lose": ["…갑옷에 금이 갔군.", "보고서에 적을 수 없는 결과다."],
+		"tilt": ["철컹철컹! 돌격이다!", "규정 따위 집어치워!"],
+		"read_double": ["네 더블, 지난번엔 빈 수레였지.", "그 더블, 믿지 않는다."],
+		"read_scared": ["또 물러설 텐가?", "넌 두 배 앞에서 늘 물러서더군."],
+		"read_stand": ["넌 일찍 멈추는 버릇이 있다.", "그 정도면 나도 멈춘다."],
+	},
+	Personality.CERBERUS: {
+		"greet": ["멍! 우리 셋이랑 붙자고?", "왼쪽이 이긴대! 아니, 가운데가!"],
+		"raise": ["두 배다 멍!", "크르릉, 더 걸어!"],
+		"call": ["받는다 멍!", "셋이 합치면 안 무서워!"],
+		"check": ["여기서 멈춰… 멈추라고!", "기다려! 착하지!"],
+		"hit": ["한 장 더 멍!", "더 줘! 더!"],
+		"fold": ["깨갱… 이번만이야.", "낑… 포기!"],
+		"win": ["멍멍멍! 우리가 이겼다!", "간식 칩 냠냠!"],
+		"lose": ["깨갱!", "가운데 탓이야! 아니, 왼쪽 탓이야!"],
+		"tilt": ["크르르릉! 다 물어뜯어!", "세 배로 화났다!"],
+		"read_double": ["킁킁, 그 더블 허세 냄새 나!", "또 뻥이지? 받는다 멍!"],
+		"read_scared": ["또 도망갈 거지? 멍!", "겁쟁이 냄새 난다!"],
+		"read_stand": ["너 맨날 일찍 멈추잖아!", "킁… 낮은 냄새야."],
 	},
 }
 
