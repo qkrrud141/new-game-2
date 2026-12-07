@@ -225,15 +225,20 @@ func _play_hands(rng: RandomNumberGenerator, count: int) -> int:
 func _play_blackjack(rng: RandomNumberGenerator, table: Node, count: int) -> int:
 	var resolved := 0
 	var used := {}
+	var game: Node = root.get_node("Game")
+	var start := int(game.hands_played.get("blackjack", 0))
 	for i in 1200:
 		await create_timer(0.05).timeout
-		if table._result_panel.visible:
-			resolved += 1
-			if resolved >= count or not table._next_button.visible:
+		var now := int(game.hands_played.get("blackjack", 0))
+		if now > start + resolved:
+			if table.player_stack > 0 and table.opp_stack > 0:
+				_check(not table._result_panel.visible, "no blackjack result card after hand %d" % now)
+			resolved = now - start
+			if table._result_panel.visible or resolved >= count:
 				break
-			await _seconds(0.3)
-			table._next_button.pressed.emit()
 			continue
+		if table._result_panel.visible:
+			break
 		if table.turn == table.Turn.ANSWER and table._answer_bar.visible:
 			used["answer"] = true
 			(table._take_button if rng.randf() < 0.6 else table._give_up_button).pressed.emit()

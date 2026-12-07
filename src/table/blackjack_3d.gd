@@ -179,6 +179,9 @@ func _build_ui() -> void:
 
 	# Rows of the result card get small when a hand has many cards.
 	_result_panel.custom_minimum_size = Vector2(620, 0)
+	# Inherited stand-up button; keep it off the hit/stand/double/surrender row.
+	# Do not reuse _stand_button — that name is the 스탠드 action.
+	_get_up_button.position = Vector2(248, 656)
 
 
 # ---------------------------------------------------------------- hand flow
@@ -573,10 +576,7 @@ func _finish(delta: int, lines: Array[String], showdown: bool, monster_folded: b
 		lines.append("%s이(가) 조금 진정했다." % opp["name"])
 	_update_ui()
 	var text := "\n".join(lines)
-	if opp_stack <= 0 or player_stack <= 0:
-		_end_match(text)
-	else:
-		_show_result(text, true)
+	await _after_hand(text)
 
 
 func _show_result(text: String, can_continue: bool) -> void:
@@ -687,6 +687,12 @@ func _update_ui() -> void:
 func _update_actions() -> void:
 	if not _hit_button:
 		return
+	if _result_panel.visible:
+		_action_bar.visible = false
+		_answer_bar.visible = false
+		if _get_up_button:
+			_get_up_button.visible = false
+		return
 	var acting := _player_can_act()
 	var answering := phase == Phase.BET and turn == Turn.ANSWER
 	var total := Blackjack.total(player_cards)
@@ -725,6 +731,11 @@ func _update_actions() -> void:
 		_turn_label.add_theme_color_override("font_color", COLOR_MUTED)
 	else:
 		_turn_label.text = ""
+	if _get_up_button:
+		# On your turn, or in the brief pause after a hand. Hidden under the match-end card.
+		var can_leave := acting or (phase == Phase.RESULT and not _result_panel.visible)
+		_get_up_button.visible = can_leave
+		_get_up_button.disabled = not can_leave
 
 
 # ---------------------------------------------------------------- companions at the blackjack table
