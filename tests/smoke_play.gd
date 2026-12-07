@@ -695,7 +695,7 @@ func _check_music(game: Node) -> void:
 	game.enter_table("armor", Vector2(224, 118))
 	await _seconds(1.5)
 	_check(game._current_track == "floor3", "floor 3 table plays the blackjack track (%s)" % game._current_track)
-	_check(game.tension_layer_on(), "a monster under 25%% brings in the tension layer")
+	_check(game.tension_layer_on(), "a monster under 25% brings in the tension layer")
 	var tension: AudioStreamPlayer = game._music_players["tension"]
 	var base: AudioStreamPlayer = game._music_players["floor3"]
 	await _seconds(1.0)
