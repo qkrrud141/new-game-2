@@ -1676,6 +1676,12 @@ func _build_ui() -> void:
 	_call_button = _button(row, "체크", "green", _on_player_action.bind(BettingRound.Action.CALL), Vector2(150, 92))
 	_raise_button = _button(row, "레이즈", "brass", _on_player_action.bind(BettingRound.Action.RAISE), Vector2(170, 92))
 	_all_in_button = _button(row, "올인", "red", _on_player_action.bind(BettingRound.Action.ALL_IN), Vector2(130, 92))
+	for pair in [[_fold_button, "fold"], [_call_button, "call"], [_raise_button, "raise"], [_all_in_button, "allin"]]:
+		var action_button: Button = pair[0]
+		action_button.icon = load(TABLE_ART + "icon_%s.png" % pair[1])
+		action_button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		action_button.add_theme_constant_override("h_separation", 4)
+		action_button.add_theme_constant_override("icon_max_width", 30)
 
 	# Notebook drop-down (toggled from the top-right button).
 	_notebook_panel = _panel(_ui, "panel", Vector2(812, 66))
@@ -2057,6 +2063,8 @@ func _bump_label(label: Label) -> void:
 
 
 func _stylebox(name: String, content: int) -> StyleBoxTexture:
+	if name.begins_with("btn_"):
+		return UIStyle.plaque_box(TABLE_ART + name + ".png")
 	var box := StyleBoxTexture.new()
 	box.texture = load(TABLE_ART + name + ".png")
 	box.set_texture_margin_all(12)

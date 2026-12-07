@@ -551,9 +551,7 @@ func _build_hud() -> void:
 	var music := Button.new()
 	music.text = Game.music_button_text()
 	music.add_theme_font_size_override("font_size", 16)
-	music.add_theme_stylebox_override("normal", _box(COLOR_PANEL, Color(COLOR_BRASS, 0.6), 8, 10))
-	music.add_theme_stylebox_override("hover", _box(COLOR_PANEL, COLOR_BRASS, 8, 10))
-	music.add_theme_stylebox_override("pressed", _box(COLOR_PANEL, COLOR_BRASS, 8, 10))
+	_plaque(music, "dark")
 	music.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	music.add_theme_color_override("font_color", COLOR_TEXT)
 	# Bottom left, clear of the stairs in the top-right corner.
@@ -701,25 +699,31 @@ func _build_altar_panel(root: Control) -> void:
 	_altar_rows = VBoxContainer.new()
 	_altar_rows.add_theme_constant_override("separation", 8)
 	column.add_child(_altar_rows)
-	var close := _altar_button("닫기", Color(0.3, 0.3, 0.35))
+	var close := _altar_button("닫기", "dark")
 	close.size_flags_horizontal = Control.SIZE_SHRINK_END
 	close.pressed.connect(_close_altar)
 	column.add_child(close)
 
 
-func _altar_button(text: String, color: Color) -> Button:
+func _altar_button(text: String, variant: String) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(150, 48)
+	button.custom_minimum_size = Vector2(150, 54)
 	button.add_theme_font_size_override("font_size", 17)
 	button.add_theme_color_override("font_color", COLOR_TEXT)
 	button.add_theme_color_override("font_disabled_color", Color(COLOR_TEXT, 0.4))
-	button.add_theme_stylebox_override("normal", _box(color, Color(1, 1, 1, 0.25), 8, 8))
-	button.add_theme_stylebox_override("hover", _box(color.lightened(0.15), Color(1, 1, 1, 0.4), 8, 8))
-	button.add_theme_stylebox_override("pressed", _box(color.darkened(0.2), Color(1, 1, 1, 0.4), 8, 8))
-	button.add_theme_stylebox_override("disabled", _box(color.darkened(0.5), Color(1, 1, 1, 0.1), 8, 8))
-	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_plaque(button, variant)
 	return button
+
+
+## Gives a button the demon-castle plaque look shared with the table and title screens.
+func _plaque(button: Button, variant: String) -> void:
+	var art := "res://assets/table/btn_%s" % variant
+	button.add_theme_stylebox_override("normal", UIStyle.plaque_box(art + ".png"))
+	button.add_theme_stylebox_override("hover", UIStyle.plaque_box(art + ".png"))
+	button.add_theme_stylebox_override("pressed", UIStyle.plaque_box(art + "_pressed.png"))
+	button.add_theme_stylebox_override("disabled", UIStyle.plaque_box(art + "_disabled.png"))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
 func _open_altar() -> void:
@@ -758,10 +762,10 @@ func _refresh_altar() -> void:
 		desc.text = data["desc"]
 		var buy: Button
 		if Game.upgrade_maxed(id):
-			buy = _altar_button("완료", Color(0.25, 0.22, 0.3))
+			buy = _altar_button("완료", "dark")
 			buy.disabled = true
 		else:
-			buy = _altar_button("악명 %d" % Game.upgrade_cost(id), Color(0.42, 0.22, 0.62))
+			buy = _altar_button("악명 %d" % Game.upgrade_cost(id), "soul")
 			buy.disabled = Game.infamy < Game.upgrade_cost(id)
 			buy.pressed.connect(_buy_upgrade.bind(id))
 		row.add_child(buy)

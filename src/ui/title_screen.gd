@@ -453,11 +453,7 @@ func _button(parent: Control, text: String, variant: String, on_press: Callable,
 
 
 func _stylebox(name: String) -> StyleBoxTexture:
-	var box := StyleBoxTexture.new()
-	box.texture = load(TABLE_ART + name + ".png")
-	box.set_texture_margin_all(12)
-	box.set_content_margin_all(10)
-	return box
+	return UIStyle.plaque_box(TABLE_ART + name + ".png")
 
 
 func _on_start() -> void:

@@ -77,17 +77,111 @@ def ui_skin():
     save(up(frame(hexc("120e14", 235), hexc("5a4a3a"), hexc("1e1720")), 3), "panel_dark")
     save(up(frame(hexc("f2ead8"), hexc("8a7a62"), hexc("ffffff")), 3), "bubble")
     variants = {
-        "brass": (hexc("d6a447"), hexc("8c6424"), hexc("f3cf7a")),
-        "green": (hexc("2f6b4a"), hexc("1d4430"), hexc("4a9a6c")),
-        "red": (hexc("c2453b"), hexc("7a231e"), hexc("e8796b")),
-        "dark": (hexc("3a2f3c"), hexc("221a24"), hexc("564859")),
+        "dark": (hexc("4a3c52"), hexc("2a2030")),
+        "green": (hexc("3f8a5c"), hexc("22553a")),
+        "brass": (hexc("e8bb55"), hexc("b07a2a")),
+        "red": (hexc("d8443a"), hexc("8a1e22")),
+        "soul": (hexc("8a5ad0"), hexc("4a2a80")),
     }
-    for name, (fill, border, light) in variants.items():
-        save(up(frame(fill, border, light), 3), f"btn_{name}")
-        pressed = frame(shade(fill, -0.15), border, shade(fill, -0.15))
-        save(up(pressed, 3), f"btn_{name}_pressed")
-        disabled = frame(shade(fill, -0.55), shade(border, -0.4), shade(fill, -0.5))
-        save(up(disabled, 3), f"btn_{name}_disabled")
+    for name, (top, bottom) in variants.items():
+        save(up(plaque(top, bottom), 2), f"btn_{name}")
+        save(up(plaque(top, bottom, "pressed"), 2), f"btn_{name}_pressed")
+        save(up(plaque(top, bottom, "disabled"), 2), f"btn_{name}_disabled")
+    action_icons()
+
+
+# Buttons are "demon castle plaques": an iron frame with gold rivets and trim, an enamel
+# face, and two bone horns rising from the top corners. Saved at 2x: 9-slice margins are 12 px.
+IRON, IRON_LIGHT, IRON_DARK = hexc("3a3140"), hexc("5c5066"), hexc("241d28")
+GOLD, GOLD_LIGHT = hexc("d6a447"), hexc("f6d98a")
+IVORY, IVORY_DARK = hexc("ece0c4"), hexc("a8987a")
+
+def plaque(top, bottom, state="normal", W=20, H=20):
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    sink = 1 if state == "pressed" else 0
+    y0, y1 = 4 + sink, H - 1
+    dim = state == "disabled"
+    if dim:
+        top, bottom = shade(top, -0.55), shade(bottom, -0.55)
+    iron, iron_light = (shade(IRON, -0.3), shade(IRON_LIGHT, -0.4)) if dim else (IRON, IRON_LIGHT)
+    gold, gold_light = (shade(GOLD, -0.5), shade(GOLD_LIGHT, -0.5)) if dim else (GOLD, GOLD_LIGHT)
+    ivory, ivory_dark = (shade(IVORY, -0.5), shade(IVORY_DARK, -0.5)) if dim else (IVORY, IVORY_DARK)
+    # body: outline with clipped corners, iron frame, gold trim, enamel face
+    d.rectangle([1, y0, W - 2, y1], fill=OUTLINE)
+    d.rectangle([0, y0 + 1, W - 1, y1 - 1], fill=OUTLINE)
+    d.rectangle([1, y0 + 1, W - 2, y1 - 1], fill=iron)
+    d.line([2, y0 + 1, W - 3, y0 + 1], fill=iron_light)
+    d.line([2, y1 - 1, W - 3, y1 - 1], fill=IRON_DARK)
+    d.rectangle([3, y0 + 3, W - 4, y1 - 3], fill=gold)
+    d.line([3, y0 + 3, W - 4, y0 + 3], fill=gold_light)
+    face_top, face_bottom = y0 + 4, y1 - 4
+    for y in range(face_top, face_bottom + 1):
+        t = (y - face_top) / max(1, face_bottom - face_top)
+        c = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)) + (255,)
+        d.line([4, y, W - 5, y], fill=c)
+    d.line([4, face_top, W - 5, face_top], fill=shade(top, 0.25))
+    # horns rising from the top corners, rooted in the frame
+    for side in (0, 1):
+        def X(x):
+            return x if side == 0 else W - 1 - x
+        horn = [(2, y0 + 1, ivory_dark), (3, y0 + 1, ivory_dark), (2, y0, ivory), (3, y0, ivory_dark), (4, y0, ivory_dark),
+                (2, y0 - 1, ivory), (3, y0 - 1, ivory_dark), (1, y0 - 2, ivory), (2, y0 - 2, ivory),
+                (1, y0 - 3, ivory), (0, y0 - 4, ivory), (1, y0 - 4, ivory_dark)]
+        for (x, y, c) in horn:
+            img.putpixel((X(x), y), c)
+        for (x, y, c) in horn:
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (-1, -1)):
+                nx, ny = X(x) + (dx if side == 0 else -dx), y + dy
+                if 0 <= nx < W and 0 <= ny < H and img.getpixel((nx, ny))[3] == 0:
+                    img.putpixel((nx, ny), OUTLINE)
+    # rivets
+    for (x, y) in [(2, y0 + 2), (W - 3, y0 + 2), (2, y1 - 2), (W - 3, y1 - 2)]:
+        img.putpixel((x, y), gold_light)
+    return img
+
+
+
+def action_icons():
+    """12x12 icons for the betting buttons: fold, call/check, raise, all-in."""
+    def canvas():
+        img = Image.new("RGBA", (12, 12), (0, 0, 0, 0))
+        return img, ImageDraw.Draw(img)
+
+    # fold: two face-down cards tossed aside
+    img, d = canvas()
+    d.rectangle([1, 3, 6, 10], fill=hexc("8a2a2e"))
+    d.rectangle([2, 4, 5, 9], fill=hexc("b8484a"))
+    d.polygon([(5, 2), (10, 1), (11, 8), (6, 9)], fill=hexc("8a2a2e"))
+    d.polygon([(6, 3), (9, 2), (10, 7), (7, 8)], fill=hexc("b8484a"))
+    save(up(outline(img, OUTLINE), 3), "icon_fold")
+    # call: one soul chip
+    img, d = canvas()
+    d.ellipse([1, 1, 10, 10], fill=hexc("c8323a"))
+    for (x, y) in [(5, 1), (1, 5), (10, 5), (5, 10)]:
+        d.point((x, y), fill=hexc("f4ead8"))
+    d.ellipse([3, 3, 8, 8], fill=hexc("2a1430"))
+    d.point((5, 5), fill=hexc("c090ff"))
+    d.point((6, 5), fill=hexc("a060e8"))
+    save(up(outline(img, OUTLINE), 3), "icon_call")
+    # raise: a chip stack with an up arrow
+    img, d = canvas()
+    for k, y in enumerate((9, 7, 5)):
+        d.rectangle([0, y, 6, y + 1], fill=hexc("d6a447") if k % 2 == 0 else hexc("f6d98a"))
+    d.polygon([(9, 0), (12, 4), (10, 4), (10, 10), (8, 10), (8, 4), (6, 4)], fill=hexc("f2ead8"))
+    save(up(outline(img, OUTLINE), 3), "icon_raise")
+    # all-in: a skull wreathed in soul fire
+    img, d = canvas()
+    d.polygon([(1, 6), (2, 1), (4, 4), (6, 0), (8, 4), (10, 1), (11, 6)], fill=hexc("a060e8"))
+    d.ellipse([2, 3, 9, 9], fill=hexc("ece0c4"))
+    d.rectangle([3, 8, 8, 11], fill=hexc("ece0c4"))
+    d.rectangle([3, 5, 4, 6], fill=OUTLINE)
+    d.rectangle([7, 5, 8, 6], fill=OUTLINE)
+    d.point((5, 8), fill=OUTLINE)
+    d.point((6, 8), fill=OUTLINE)
+    for x in (4, 6, 8):
+        d.point((x, 11), fill=hexc("a8987a"))
+    save(up(outline(img, OUTLINE), 3), "icon_allin")
 
 
 # ------------------------------------------------------------------ cards
