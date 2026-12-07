@@ -8,7 +8,7 @@ Soul Stakes (마왕성의 도박사): 마왕성 40층을 도박으로 올라가�
 - 첫 화면: 3D 테이블에 캐릭터 5명, 픽셀 로고, START 글자 버튼, 기록 패널 (`src/ui/title_screen.gd`)
 - 1층 홀덤 (고블린, 쥐) — `src/table/table_3d.gd` (공용 테이블 씬, 다른 게임이 상속)
 - 2층 홀짝 (미믹, 임프) — `src/table/oddeven_3d.gd`, 규칙/AI는 `src/core/odd_even.gd`
-- 3층 블랙잭 (갑옷 파수꾼, 케르베로스 삼둥이) — `src/table/blackjack_3d.gd`, 규칙/AI는 `src/core/blackjack.gd`. **시안 단계**: 화면 승인 전, 몬스터 3D는 임시 모형(`src/table/placeholder_monsters.gd`), 2D/초상화도 임시(`tools/make_floor3_art.py`)
+- 3층 블랙잭 (갑옷 파수꾼, 케르베로스 삼둥이) — `src/table/blackjack_3d.gd`, 규칙/AI는 `src/core/blackjack.gd`. 화면 시안은 승인됨. 몬스터 3D는 임시 모형(`src/table/placeholder_monsters.gd`), 2D/초상화도 임시(`tools/make_floor3_art.py`). Tripo 모델이 오면 `assets/models/armor.glb`, `cerberus.glb`로 넣고 `table_3d.gd`의 `MODELS`에 `"armor"`, `"cerberus"`를 추가하면 임시 모형 대신 쓰인다(`blackjack_3d.gd` `_build_opponent`가 모델이 있으면 임시 모형을 건너뜀). 다 바꾼 뒤 `placeholder_monsters.gd`는 지운다
 - 층 화면 2D 픽셀 (`src/explore/floor_2d.gd`), 계단, 따라다니는 동료, 1층 악명 제단
 - 성장: 현상금, 층별 판돈, 악명 영구 강화(저장), 동료 능력(런 전체에서 한 번씩만)
 - 3D 캐릭터: 사용자가 Tripo로 뽑은 GLB를 `tools/model_shrink`로 줄이고 뼈대를 넣어 `assets/models/`에 둠

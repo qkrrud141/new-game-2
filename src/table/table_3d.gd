@@ -137,6 +137,12 @@ const TUTORIAL_PAGES := [
 	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 몸으로 티를 냅니다. 손, 고개, 어깨를 잘 지켜보세요.\n결판이 나면 그 행동이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요. 행운을 빕니다."],
 ]
 
+## Result card placement: its usual top edge, and the gap it keeps from the screen edges.
+const RESULT_TOP := 262.0
+const RESULT_MARGIN := 12.0
+## The result text never gets less room than this (it scrolls inside).
+const RESULT_MIN_TEXT := 60.0
+
 var opp: Dictionary
 var ai: OpponentAI
 var rng := RandomNumberGenerator.new()
@@ -263,11 +269,15 @@ var _guard_armed := false
 var _smelled := false
 var _result_panel: PanelContainer
 var _result_title: Label
+## Holds the result text so a long text scrolls instead of pushing the buttons off screen.
+var _result_scroll: ScrollContainer
 var _result_label: Label
 var _result_mine: HBoxContainer
 var _result_theirs: HBoxContainer
 var _next_button: Button
 var _leave_button: Button
+## Stands up mid-match; hidden while the match-end result card is up.
+var _get_up_button: Button
 var _banner: Label
 var _emote: Label
 var _overlay: PanelContainer
@@ -546,10 +556,23 @@ func _resolve() -> void:
 		lines.append(tilt_line)
 
 	var text := "\n".join(lines)
+	await _after_hand(text)
+
+
+## After a hand that did not end the match: keep the banner, then deal the next hand.
+## The result card is reserved for a win (the opponent is broke) or a loss (the player is).
+func _after_hand(text: String) -> void:
 	if opp_stack <= 0 or player_stack <= 0:
 		_end_match(text)
-	else:
-		_show_result(text, true)
+		return
+	_update_ui()
+	await get_tree().create_timer(1.6).timeout
+	if not is_inside_tree() or _result_panel.visible:
+		return
+	if player_stack <= 0 or opp_stack <= 0:
+		_end_match(text)
+		return
+	_start_hand()
 
 
 func _end_match(prefix: String = "") -> void:
@@ -1689,6 +1712,10 @@ func _build_ui() -> void:
 		action_button.add_theme_constant_override("h_separation", 4)
 		action_button.add_theme_constant_override("icon_max_width", 30)
 
+	# Same idea as odd-even: stand up without waiting for the match to end.
+	_get_up_button = _button(_ui, "일어나기", "dark", _leave, Vector2(130, 48))
+	_get_up_button.position = Vector2(248, 656)
+
 	# Notebook drop-down (toggled from the top-right button).
 	_notebook_panel = _panel(_ui, "panel", Vector2(812, 66))
 	_notebook_panel.custom_minimum_size = Vector2(456, 0)
@@ -1717,7 +1744,11 @@ func _build_ui() -> void:
 	var result_box := _vbox(_result_panel, 12)
 	_result_title = _label(result_box, 40, COLOR_GOLD)
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_label = _label(result_box, 18, COLOR_TEXT)
+	_result_scroll = ScrollContainer.new()
+	_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	result_box.add_child(_result_scroll)
+	_result_label = _label(_result_scroll, 18, COLOR_TEXT)
+	_result_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_label.custom_minimum_size = Vector2(580, 0)
@@ -1951,6 +1982,7 @@ func _mini_hand(parent: Control, title: String) -> HBoxContainer:
 
 func _fill_mini_hand(row: HBoxContainer, cards: Array, face_up: bool) -> void:
 	for child in row.get_children():
+		row.remove_child(child)
 		child.queue_free()
 	for card in cards:
 		var rect := _make_card_rect(Vector2(66, 90))
@@ -1960,6 +1992,14 @@ func _fill_mini_hand(row: HBoxContainer, cards: Array, face_up: bool) -> void:
 
 func _update_actions() -> void:
 	if not _fold_button:
+		return
+	if _result_panel.visible:
+		for b in [_fold_button, _call_button, _raise_button, _all_in_button]:
+			b.visible = false
+		_raise_less.visible = false
+		_raise_more.visible = false
+		if _get_up_button:
+			_get_up_button.visible = false
 		return
 	var my_turn := phase == Phase.BET and betting != null and not betting.finished and betting.actor == 0
 	var show_actions := phase == Phase.BET or phase == Phase.DEALING
@@ -1985,6 +2025,11 @@ func _update_actions() -> void:
 		_turn_label.add_theme_color_override("font_color", COLOR_MUTED)
 	else:
 		_turn_label.text = ""
+	if _get_up_button:
+		# On your turn, or in the brief pause after a hand. Hidden under the match-end card.
+		var can_leave := my_turn or (phase == Phase.RESULT and not _result_panel.visible)
+		_get_up_button.visible = can_leave
+		_get_up_button.disabled = not can_leave
 
 
 func _show_rows() -> void:
@@ -2065,11 +2110,37 @@ func _show_result(text: String, can_continue: bool) -> void:
 	_fill_mini_hand(_result_theirs, opp_hole, showdown)
 	_next_button.visible = can_continue
 	_leave_button.text = "일어나기" if can_continue else "테이블 떠나기"
+	if _get_up_button:
+		_get_up_button.visible = false
 	_result_panel.visible = true
+	_fit_result_panel()
+	# Subclasses refill the card rows after this; fit again once they have.
+	call_deferred("_fit_result_panel")
 	_result_panel.scale = Vector2.ONE * 0.9
-	_result_panel.pivot_offset = Vector2(310, 150)
 	var tween := create_tween()
 	tween.tween_property(_result_panel, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Keeps the result card inside the screen: the text gets only the height left over by the
+## title, cards and buttons (and scrolls past that), and the card moves up when it is tall.
+func _fit_result_panel() -> void:
+	if not _result_panel.visible:
+		return
+	var view := _ui.size if _ui.size.y > 0.0 else get_viewport().get_visible_rect().size
+	_result_label.size.x = maxf(_result_label.size.x, _result_label.custom_minimum_size.x)
+	var text_height := _result_label.get_combined_minimum_size().y
+	_result_scroll.custom_minimum_size.y = 0.0
+	var rest := _result_panel.get_combined_minimum_size().y
+	var room := view.y - RESULT_MARGIN * 2.0 - rest
+	_result_scroll.custom_minimum_size.y = clampf(text_height, 0.0, maxf(room, RESULT_MIN_TEXT))
+	_result_scroll.scroll_vertical = 0
+	_result_panel.reset_size()
+	var size := _result_panel.size
+	var top := minf(RESULT_TOP, view.y - RESULT_MARGIN - size.y)
+	_result_panel.position = Vector2(
+		roundf(maxf(RESULT_MARGIN, (view.x - size.x) * 0.5)),
+		roundf(maxf(RESULT_MARGIN, top)))
+	_result_panel.pivot_offset = size * 0.5
 
 
 func _show_banner(text: String, color: Color) -> void:
