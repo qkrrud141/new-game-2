@@ -127,15 +127,16 @@ func _check_buttons_blocked(table: Node, what: String) -> void:
 				(b as Button).pressed.disconnect(c["callable"])
 
 
+## Click in canvas coordinates (in_local_coords), right at any window size or aspect
+## (a 20:9 phone window letterboxes the 16:9 canvas, so a plain size ratio would miss).
 func _click(at: Vector2) -> void:
-	var scale := Vector2(root.size) / Vector2(1280, 720)
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
 		e.button_index = MOUSE_BUTTON_LEFT
 		e.pressed = down
-		e.position = at * scale
-		e.global_position = at * scale
-		root.push_input(e)
+		e.position = at
+		e.global_position = at
+		root.push_input(e, true)
 
 
 ## Anger: one shake burst (~0.5 s) then still, while the angry face stays.

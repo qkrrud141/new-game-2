@@ -198,7 +198,7 @@ func _build_ui() -> void:
 	_skip_button.flat = true
 	_skip_button.focus_mode = Control.FOCUS_NONE
 	_skip_button.position = Vector2(1110, 14)
-	_skip_button.size = Vector2(150, 44)
+	_skip_button.size = Game.tap_size(Vector2(150, 44))
 	_skip_button.add_theme_font_size_override("font_size", 19)
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_skip_button.add_theme_color_override(state, COLOR_TEXT)

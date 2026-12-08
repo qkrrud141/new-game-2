@@ -297,7 +297,7 @@ func _flash_cap() -> void:
 	tween.tween_interval(1.4)
 	tween.tween_callback(func() -> void:
 		_cap_label.text = "한 판 최대 %d칩" % RestFloor.BET_CAP
-		_cap_label.add_theme_font_size_override("font_size", 15)
+		_cap_label.add_theme_font_size_override("font_size", Game.font_px(15))
 		_cap_label.add_theme_color_override("font_color", RestUI.COLOR_MUTED))
 
 

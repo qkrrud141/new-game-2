@@ -172,9 +172,9 @@ func _build_ui() -> void:
 	_reveal_label.visible = false
 
 	_bet_less = _button(_ui, "−", "dark", _step_bet.bind(-1), Vector2(56, 44))
-	_bet_less.position = Vector2(1000, 556)
+	_bet_less.position = Vector2(1000, _stepper_y())
 	_bet_more = _button(_ui, "+", "dark", _step_bet.bind(1), Vector2(56, 44))
-	_bet_more.position = Vector2(1062, 556)
+	_bet_more.position = Vector2(1062, _stepper_y())
 	_bet_label = _label(_ui, 17, COLOR_TEXT)
 	_bet_label.position = Vector2(1124, 564)
 	_bet_label.add_theme_constant_override("outline_size", 8)

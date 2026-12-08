@@ -337,6 +337,8 @@ var _overlay_skip: Button
 ## Rules / tutorial card internals: the scrolling body, page buttons and the close button.
 var _overlay_card: PanelContainer
 var _overlay_scroll: ScrollContainer
+## Left/right limits the last emote was placed within (for sliding it clear of the banner).
+var _emote_bounds := Vector2(250, 850)
 var _overlay_prev: Button
 var _overlay_close: Button
 var _overlay_page_label: Label
@@ -1837,6 +1839,8 @@ func _emote_show(text: String, color: Color) -> void:
 			at.y = maxf(at.y, bubble.end.y + 6.0)
 	at.x = clampf(at.x, left, maxf(left, right - _emote.size.x))
 	_emote.position = at
+	_emote_bounds = Vector2(left, right)
+	_keep_emote_clear()
 	_emote.visible = true
 	_emote.pivot_offset = _emote.size * 0.5
 	_emote.scale = Vector2.ONE * 0.4
@@ -1851,6 +1855,29 @@ func _emote_show(text: String, color: Color) -> void:
 		_express("smug", 1.4)
 	elif text == "열받음!":
 		_express("angry", 1.6)
+
+
+## The win/lose banner pops up in the middle while an emote may be over the monster's head:
+## slide the emote beside the banner's text (or under it) so the two never overlap.
+func _keep_emote_clear() -> void:
+	if _emote == null or _banner == null or not _banner.visible or _banner.text == "":
+		return
+	var font := _banner.get_theme_font("font")
+	var font_size := _banner.get_theme_font_size("font_size")
+	var width := font.get_string_size(_banner.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var ink := Rect2(_banner.position.x + (_banner.size.x - width) * 0.5, _banner.position.y, width, _banner.size.y)
+	var box := Rect2(_emote.position, _emote.size)
+	if not box.grow(2).intersects(ink):
+		return
+	var left := _emote_bounds.x
+	var right := _emote_bounds.y
+	if ink.position.x - 8.0 - box.size.x >= left:
+		_emote.position.x = ink.position.x - 8.0 - box.size.x
+	elif ink.end.x + 8.0 + box.size.x <= right:
+		_emote.position.x = ink.end.x + 8.0
+	else:
+		_emote.position.y = ink.end.y + 6.0
+	_emote.pivot_offset = _emote.size * 0.5
 
 
 func _update_tilt_visual() -> void:
@@ -2197,9 +2224,9 @@ func _build_ui() -> void:
 	_tip_label.add_theme_constant_override("outline_size", 6)
 	_tip_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_raise_less = _button(_ui, "−", "dark", _step_raise.bind(-1), Vector2(56, 44))
-	_raise_less.position = Vector2(1000, 556)
+	_raise_less.position = Vector2(1000, _stepper_y())
 	_raise_more = _button(_ui, "+", "dark", _step_raise.bind(1), Vector2(56, 44))
-	_raise_more.position = Vector2(1062, 556)
+	_raise_more.position = Vector2(1062, _stepper_y())
 	var row := HBoxContainer.new()
 	_action_row = row
 	row.add_theme_constant_override("separation", 8)
@@ -2223,10 +2250,10 @@ func _build_ui() -> void:
 		_ranks_button.tooltip_text = "족보와 규칙"
 	# Same idea as odd-even: stand up without waiting for the match to end.
 	_get_up_button = _button(_ui, "일어나기", "dark", _leave, Vector2(130, 48))
-	_get_up_button.position = Vector2(248, 656)
+	_get_up_button.position = Vector2(248, 652 if Game.touch_ui else 656)
 
 	# Notebook drop-down (toggled from the top-right button).
-	_notebook_panel = _panel(_ui, "panel", Vector2(812, 66))
+	_notebook_panel = _panel(_ui, "panel", Vector2(812, 74 if Game.touch_ui else 66))
 	_notebook_panel.custom_minimum_size = Vector2(456, 0)
 	_notebook_label = _label(_notebook_panel, 16, COLOR_TEXT)
 	_notebook_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2354,8 +2381,9 @@ func _build_companion_bar() -> void:
 	_companion_column = GridContainer.new()
 	_companion_column.columns = 2 if compact else 1
 	_companion_column.add_theme_constant_override("h_separation", 6)
-	_companion_column.add_theme_constant_override("v_separation", 6)
-	_companion_column.position = Vector2(16, 70)
+	# Phone layout: taller buttons, so a little less gap keeps 4 rows clear of the dealer box.
+	_companion_column.add_theme_constant_override("v_separation", 4 if Game.touch_ui else 6)
+	_companion_column.position = Vector2(16, 62 if Game.touch_ui else 70)
 	_ui.add_child(_companion_column)
 	var size := Vector2(184, 40) if compact else Vector2(226, 46)
 	for id in Game.companions:
@@ -2364,7 +2392,7 @@ func _build_companion_bar() -> void:
 		button.expand_icon = true
 		button.add_theme_constant_override("icon_max_width", 26 if compact else 30)
 		button.add_theme_constant_override("h_separation", 6 if compact else 8)
-		button.add_theme_font_size_override("font_size", 14 if compact else 16)
+		button.add_theme_font_size_override("font_size", Game.font_px(14 if compact else 16))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.clip_text = true
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -2732,18 +2760,41 @@ func _show_banner(text: String, color: Color) -> void:
 	_banner.add_theme_color_override("font_color", color)
 	_banner.visible = true
 	_banner.modulate.a = 1.0
+	if _emote and _emote.visible:
+		_keep_emote_clear()
+	_place_speech()
 	_banner.scale = Vector2.ONE * 0.5
 	var tween := create_tween()
 	tween.tween_property(_banner, "scale", Vector2.ONE * 1.12, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_property(_banner, "scale", Vector2.ONE, 0.1)
 	tween.tween_interval(0.7)
 	tween.tween_property(_banner, "modulate:a", 0.0, 0.3)
-	tween.tween_callback(func() -> void: _banner.visible = false)
+	tween.tween_callback(func() -> void:
+		_banner.visible = false
+		_place_speech())
 
 
 func _say(text: String) -> void:
 	_speech_label.text = "“%s”" % text
+	_place_speech()
 	_pop_speech(_speech_box)
+
+
+## The monster's speech bubble sits top right; while the big win/lose banner is up it drops
+## below the banner's text so the two never overlap (wide banner text reaches the bubble).
+func _place_speech() -> void:
+	if _speech_box == null or _banner == null:
+		return
+	const BASE_Y := 196.0
+	_speech_box.position.y = BASE_Y
+	if not _banner.visible or _banner.text == "":
+		return
+	var font := _banner.get_theme_font("font")
+	var width := font.get_string_size(_banner.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _banner.get_theme_font_size("font_size")).x
+	var ink := Rect2(_banner.position.x + (_banner.size.x - width) * 0.5, _banner.position.y, width, _banner.size.y)
+	var bubble := Rect2(_speech_box.position, _speech_box.size)
+	if ink.grow(6).intersects(bubble):
+		_speech_box.position.y = ink.end.y + 8.0
 
 
 func _flash(node: CanvasItem) -> void:
@@ -2786,9 +2837,14 @@ func _vbox(parent: Control, separation: int) -> VBoxContainer:
 	return box
 
 
+## Top of the -/+ stepper above the action row (taller, finger-sized buttons on a phone).
+func _stepper_y() -> float:
+	return 548.0 if Game.touch_ui else 556.0
+
+
 func _label(parent: Control, font_size: int, color: Color) -> Label:
 	var label := Label.new()
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", Game.font_px(font_size))
 	label.add_theme_color_override("font_color", color)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)
@@ -2798,7 +2854,7 @@ func _label(parent: Control, font_size: int, color: Color) -> Label:
 func _button(parent: Control, text: String, variant: String, on_press: Callable, min_size: Vector2) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = min_size
+	button.custom_minimum_size = Game.tap_size(min_size)
 	button.add_theme_font_size_override("font_size", 20)
 	var fg := Color("231a24") if variant == "brass" else COLOR_TEXT
 	button.add_theme_color_override("font_color", fg)

@@ -18,7 +18,7 @@ static func tex(name: String) -> Texture2D:
 static func label(parent: Control, font_size: int, color: Color, text: String = "") -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_font_size_override("font_size", Game.font_px(font_size))
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
@@ -64,7 +64,7 @@ static func flat(bg: Color, border: Color, width: int, radius: int) -> StyleBoxF
 static func button(parent: Control, text: String, variant: String, min_size: Vector2) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = min_size
+	b.custom_minimum_size = Game.tap_size(min_size)
 	b.add_theme_font_size_override("font_size", 20)
 	var fg := Color("231a24") if variant == "brass" else COLOR_TEXT
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:

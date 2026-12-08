@@ -69,7 +69,7 @@ func _build_hud() -> void:
 		plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		plate.size = Vector2(240, 24)
 		plate.position = (booths[id] + Vector2(0, 15)) * PX - Vector2(120, 0)
-	_hint_label.text = "바닥을 탭하면 걸어가고, 부스를 탭하면 앉아요  ·  키보드: WASD·방향키, E"
+	_hint_label.text = "바닥을 탭하면 걸어가고, 부스를 탭하면 앉아요" + ("" if Game.touch_ui else "  ·  키보드: WASD·방향키, E")
 
 
 func _sit_spot(id: String) -> Vector2:

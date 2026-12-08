@@ -239,15 +239,15 @@ func _build_ui() -> void:
 
 	# Bottom right: the count stepper, then five face buttons, bid and "lie!".
 	_qty_less = _button(_ui, "−", "dark", _step_qty.bind(-1), Vector2(56, 44))
-	_qty_less.position = Vector2(1000, 556)
+	_qty_less.position = Vector2(1000, _stepper_y())
 	_qty_label = _label(_ui, 20, COLOR_TEXT)
-	_qty_label.position = Vector2(1058, 564)
+	_qty_label.position = Vector2(1058, _stepper_y() + 8.0 + (4.0 if Game.touch_ui else 0.0))
 	_qty_label.size = Vector2(72, 30)
 	_qty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_qty_label.add_theme_constant_override("outline_size", 8)
 	_qty_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_qty_more = _button(_ui, "+", "dark", _step_qty.bind(1), Vector2(56, 44))
-	_qty_more.position = Vector2(1132, 556)
+	_qty_more.position = Vector2(1132, _stepper_y())
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.position = Vector2(660, 606)

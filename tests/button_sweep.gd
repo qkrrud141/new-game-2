@@ -38,6 +38,12 @@ var _clicked_keys := {}
 var _shots := 0
 var _can_shoot := false
 var _pending := {}
+## Phone audit (SWEEP_TOUCH=1): buttons smaller than MIN_TAP canvas px and text smaller than
+## MIN_FONT px count as problems. At 1280x720 shown on a 1080 px tall phone, 1 canvas px is
+## 1.5 screen px, so 56 px is about 5.3 mm (33 dp) and 16 px text is about 10 sp.
+const MIN_TAP := 56.0
+const MIN_FONT := 16
+var _touch := OS.get_environment("SWEEP_TOUCH") == "1"
 
 
 func _initialize() -> void:
@@ -332,6 +338,17 @@ func _layout_pass(tag: String) -> void:
 			buttons.append(c)
 		elif c is Label and (c as Label).text.strip_edges() != "" and not _inside_button(c) and not _in_scroll(c):
 			texts.append(c)
+	if _touch:
+		for b in buttons:
+			var br := b.get_global_rect()
+			if minf(br.size.x, br.size.y) < MIN_TAP - 0.5:
+				_note("%s: button '%s' %s is too small to tap (min %d)" % [tag.split(" ")[0], _text_of(b), br.size, MIN_TAP])
+		for node in scene.find_children("*", "Label", true, false):
+			var lb := node as Label
+			if _shown(lb) and lb.text.strip_edges() != "" and (blocker == null or _above(lb, blocker)):
+				var fs := lb.get_theme_font_size("font_size")
+				if fs < MIN_FONT:
+					_note("%s: text '%s' font %d too small" % [tag.split(" ")[0], lb.text.left(16).replace("\n", " "), fs])
 	for i in buttons.size():
 		var r := buttons[i].get_global_rect()
 		if not SCREEN.grow(1).encloses(r):

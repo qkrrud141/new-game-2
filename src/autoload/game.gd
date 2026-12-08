@@ -204,6 +204,12 @@ const FLOORS := {
 }
 const LAST_BUILT_FLOOR := 5
 
+## Phone (touch) layout: on Android/iOS, or with SOULSTAKES_TOUCH=1 for desktop testing.
+## The 1280x720 canvas is shown about 1.5x on a 1080 px tall phone, so buttons get at least
+## TOUCH_MIN_TAP canvas px (about 5-6 mm) each way and text at least TOUCH_MIN_FONT px.
+const TOUCH_MIN_TAP := 56.0
+const TOUCH_MIN_FONT := 16
+var touch_ui := OS.has_feature("mobile") or OS.get_environment("SOULSTAKES_TOUCH") == "1"
 var soul_chips := START_CHIPS
 var floor_number := 1
 var bluff_attempts := 0
@@ -261,6 +267,18 @@ var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
 var _switching := false
 var _hush_tween: Tween
+
+
+## A button's minimum size, grown to a finger-sized target in the phone layout.
+func tap_size(size: Vector2) -> Vector2:
+	if not touch_ui:
+		return size
+	return Vector2(maxf(size.x, TOUCH_MIN_TAP), maxf(size.y, TOUCH_MIN_TAP))
+
+
+## A font size, raised to the smallest size readable on a phone in the phone layout.
+func font_px(size: int) -> int:
+	return maxi(size, TOUCH_MIN_FONT) if touch_ui else size
 
 
 func _ready() -> void:

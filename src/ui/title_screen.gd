@@ -384,12 +384,12 @@ func _build_ui() -> void:
 	blink.tween_property(hint, "modulate:a", 1.0, 0.8)
 
 	var records_button := _button(root, "기록", "dark", _toggle_records, Vector2(110, 46), 17)
-	records_button.position = Vector2(24, 650)
+	records_button.position = Vector2(24, 640 if Game.touch_ui else 650)
 	if Game.story_seen:
 		var story_button := _button(root, "오프닝", "dark", Game.replay_opening, Vector2(110, 46), 17)
-		story_button.position = Vector2(144, 650)
+		story_button.position = Vector2(144, 640 if Game.touch_ui else 650)
 	_music_button = _button(root, Game.music_button_text(), "dark", _on_music, Vector2(130, 46), 17)
-	_music_button.position = Vector2(1126, 650)
+	_music_button.position = Vector2(1126, 640 if Game.touch_ui else 650)
 
 	var footer := _label(root, 15, COLOR_MUTED, "홀덤 · 홀짝 · 블랙잭 · 라이어 다이스")
 	footer.position = Vector2(0, 676)
@@ -430,7 +430,7 @@ func _records_text() -> String:
 func _label(parent: Control, font_size: int, color: Color, text: String) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", Game.font_px(font_size))
 	label.add_theme_color_override("font_color", color)
 	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	label.add_theme_constant_override("shadow_offset_y", 2)
@@ -444,7 +444,7 @@ func _label(parent: Control, font_size: int, color: Color, text: String) -> Labe
 func _button(parent: Control, text: String, variant: String, on_press: Callable, min_size: Vector2, font_size: int) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = min_size
+	button.custom_minimum_size = Game.tap_size(min_size)
 	button.add_theme_font_size_override("font_size", font_size)
 	var fg := Color("231a24") if variant == "brass" else COLOR_TEXT
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:

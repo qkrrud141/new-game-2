@@ -567,7 +567,7 @@ func _build_hud() -> void:
 	music.anchor_bottom = 1.0
 	music.offset_left = 20
 	music.offset_right = 150
-	music.offset_top = -94
+	music.offset_top = -106 if Game.touch_ui else -94
 	music.offset_bottom = -50
 	music.pressed.connect(func() -> void:
 		Game.toggle_music()
@@ -592,7 +592,7 @@ func _build_hud() -> void:
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.add_theme_constant_override("outline_size", 6)
 	_hint_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	_hint_label.text = "바닥을 탭하면 걸어가고, 테이블을 탭하면 앉아요  ·  키보드: WASD·방향키, E"
+	_hint_label.text = "바닥을 탭하면 걸어가고, 테이블을 탭하면 앉아요" + ("" if Game.touch_ui else "  ·  키보드: WASD·방향키, E")
 	_build_altar_panel(root)
 
 
@@ -790,7 +790,7 @@ func _build_altar_panel(root: Control) -> void:
 func _altar_button(text: String, variant: String) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(150, 54)
+	button.custom_minimum_size = Game.tap_size(Vector2(150, 54))
 	button.add_theme_font_size_override("font_size", 17)
 	button.add_theme_color_override("font_color", COLOR_TEXT)
 	button.add_theme_color_override("font_disabled_color", Color(COLOR_TEXT, 0.4))
@@ -932,7 +932,7 @@ func _panel(parent: Control, at: Vector2) -> PanelContainer:
 
 func _label(parent: Control, font_size: int, color: Color) -> Label:
 	var label := Label.new()
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", Game.font_px(font_size))
 	label.add_theme_color_override("font_color", color)
 	parent.add_child(label)
 	return label
