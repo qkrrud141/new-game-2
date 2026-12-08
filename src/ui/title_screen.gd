@@ -378,17 +378,24 @@ func _build_ui() -> void:
 	hop.tween_property(start, "position:y", 478.0, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	var hint := _label(root, 16, Color(COLOR_TEXT, 0.85), "탭해서 시작")
 	hint.position = Vector2(0, 600)
+	hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	hint.add_theme_constant_override("outline_size", 6)
 	var blink := create_tween().set_loops()
 	blink.tween_property(hint, "modulate:a", 0.25, 0.8)
 	blink.tween_property(hint, "modulate:a", 1.0, 0.8)
 
 	var records_button := _button(root, "기록", "dark", _toggle_records, Vector2(110, 46), 17)
 	records_button.position = Vector2(24, 650)
+	if Game.story_seen:
+		var story_button := _button(root, "오프닝", "dark", Game.replay_opening, Vector2(110, 46), 17)
+		story_button.position = Vector2(144, 650)
 	_music_button = _button(root, Game.music_button_text(), "dark", _on_music, Vector2(130, 46), 17)
 	_music_button.position = Vector2(1126, 650)
 
-	var footer := _label(root, 14, Color(COLOR_MUTED, 0.8), "홀덤 · 블랙잭 · 라이어 다이스 · 홀짝")
+	var footer := _label(root, 15, COLOR_MUTED, "홀덤 · 홀짝 · 블랙잭 · 라이어 다이스")
 	footer.position = Vector2(0, 676)
+	footer.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	footer.add_theme_constant_override("outline_size", 5)
 
 	_records = PanelContainer.new()
 	var box := StyleBoxTexture.new()

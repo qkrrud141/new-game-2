@@ -35,6 +35,14 @@ const BASE_FOV := 48.0
 const TABLE_Y := 0.835
 const CHIP_H := 0.014
 const CHIPS_PER_STACK := 6
+## Piles show one chip per soul chip up to PILE_EXACT; past that they grow slower and stop
+## at PILE_MAX chips (12 to a stack) so a rich stack never towers over the board.
+const PILE_EXACT := 90
+const PILE_MAX := 180
+## More companions than this switch the companion bar to two compact columns.
+const COMPANION_ONE_COLUMN := 4
+## The monster's emote never rises into the top bar.
+const EMOTE_MIN_Y := 100.0
 const CHIP_PLAYER := [Color("c23b3b"), Color("e9dcc0")]
 const CHIP_OPP := [Color("3a5ea8"), Color("2e2836")]
 const CHIP_POT := [Color("c23b3b"), Color("3a5ea8"), Color("e9dcc0"), Color("d6a447")]
@@ -44,12 +52,18 @@ const MODEL_HEIGHT := 1.45
 ## that burns out under the warm lamp.
 const MODEL_TUNING := {
 	"imp": {"lift": 0.2, "tint": Color(0.78, 0.86, 0.86)},
+	"armor": {"lift": 0.14, "tint": Color(0.86, 0.88, 0.98)},
+	"cerberus": {"lift": 0.12, "tint": Color(1.3, 1.25, 1.2)},
 }
 const MODELS := {
 	"goblin": "res://assets/models/goblin.glb",
 	"rat": "res://assets/models/rat.glb",
 	"mimic": "res://assets/models/mimic.glb",
 	"imp": "res://assets/models/imp.glb",
+	"armor": "res://assets/models/armor.glb",
+	"cerberus": "res://assets/models/cerberus.glb",
+	"arachne": "res://assets/models/arachne.glb",
+	"gargoyle": "res://assets/models/gargoyle.glb",
 	"dealer": "res://assets/models/dealer.glb",
 }
 ## Body language for 3D models, which have no faces to swap:
@@ -128,14 +142,24 @@ const SFX := {
 
 const HAND_RANKS_TEXT := "센 순서 (내 카드 2장 + 바닥 5장 중 가장 좋은 5장)\n1. 스트레이트 플러시   ♠5 ♠6 ♠7 ♠8 ♠9\n2. 포카드   ♠9 ♥9 ♦9 ♣9\n3. 풀하우스   ♠9 ♥9 ♦9 + ♣4 ♠4\n4. 플러시   같은 무늬 5장\n5. 스트레이트   ♠5 ♥6 ♦7 ♣8 ♠9\n6. 트리플   ♠9 ♥9 ♦9\n7. 투페어   ♠9 ♥9 + ♦4 ♣4\n8. 원페어   ♠K ♥K\n9. 하이카드   아무것도 없을 때 높은 카드"
 
+## Rules / tutorial card text area (it scrolls when a page is taller than this).
+const OVERLAY_BODY_SIZE := Vector2(700, 330)
+const OVERLAY_BODY_FONT := 19
+
 const TUTORIAL_PAGES := [
 	["어서 오세요, 도전자", "이 성에서는 칼 대신 칩으로 싸웁니다.\n오른쪽 위 '내 영혼 칩'이 당신의 목숨이에요. 0이 되면 끝입니다.\n상대의 칩을 모두 따면 그 몬스터는 당신 편이 됩니다."],
 	["텍사스 홀덤", "각자 카드 2장을 받습니다. 이건 나만 봅니다.\n테이블 가운데에 제가 공용 카드 5장을 차례로 깝니다. 둘 다 같이 쓰는 카드예요.\n결판 때 내 2장과 공용 5장, 모두 7장 중 가장 좋은 5장으로 겨룹니다."],
 	["족보", HAND_RANKS_TEXT],
-	["한 판의 순서", "① 블라인드: 한쪽이 1칩, 다른 쪽이 2칩을 먼저 겁니다. 매 판 서로 바뀝니다\n② 카드 2장 → 프리플랍 베팅 (1칩 낸 쪽이 먼저)\n③ 플랍: 공용 카드 3장 → 베팅\n④ 턴: 1장 더 → 베팅\n⑤ 리버: 마지막 1장 → 베팅\n⑥ 결판. 중간에 누가 포기하면 거기서 끝"],
+	["한 판의 순서", "① 블라인드: 한쪽이 %d칩, 다른 쪽이 %d칩을 먼저 겁니다. 매 판 서로 바뀝니다\n② 카드 2장 → 프리플랍 베팅 (%d칩 낸 쪽이 먼저)\n③ 플랍: 공용 카드 3장 → 베팅\n④ 턴: 1장 더 → 베팅\n⑤ 리버: 마지막 1장 → 베팅\n⑥ 결판. 중간에 누가 포기하면 거기서 끝"],
 	["베팅 버튼", "체크: 칩을 더 걸지 않고 넘기기\n콜: 상대가 올린 만큼 따라가기\n레이즈: 판돈 올리기. 상대는 따라오거나 포기해야 합니다\n폴드: 이번 판 포기. 이미 건 칩만 잃습니다\n올인: 가진 칩 전부. 그러면 남은 공용 카드를 제가 한 번에 깝니다\n\n약한 패라도 크게 올리면 상대가 겁먹고 포기할 수 있어요. 그게 허세입니다."],
 	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 몸으로 티를 냅니다. 손, 고개, 어깨를 잘 지켜보세요.\n결판이 나면 그 행동이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요. 행운을 빕니다."],
 ]
+
+## Result card placement: its usual top edge, and the gap it keeps from the screen edges.
+const RESULT_TOP := 262.0
+const RESULT_MARGIN := 12.0
+## The result text never gets less room than this (it scrolls inside).
+const RESULT_MIN_TEXT := 60.0
 
 var opp: Dictionary
 var ai: OpponentAI
@@ -177,6 +201,10 @@ var _opp_materials: Array[StandardMaterial3D] = []
 var _pose_target := Vector3.ZERO
 var _pose_now := Vector3.ZERO
 var _pose_shake := 0.0
+## Shaking is a single short burst when an angry or scared pose starts, never a loop.
+const SHAKE_BURST := 0.5
+var _shake_left := 0.0
+var _pose_expr := ""
 var _dealer_model: Node3D
 ## Rigged models (tools/model_shrink/rig.gd): expressions move bones instead of the whole body.
 var _opp_skeleton: Skeleton3D
@@ -250,6 +278,7 @@ var small_blind := 1
 var big_blind := 2
 ## Companion skill buttons, by companion id, and what was used this hand.
 var _companion_buttons := {}
+var _companion_column: GridContainer
 var _companion_bubble: PanelContainer
 var _companion_bubble_label: Label
 var _companion_bubble_tween: Tween
@@ -257,13 +286,21 @@ var _peeked := -1
 var _whispered := false
 ## The mimic's stash, armed for this hand only.
 var _stash_armed := false
+## Armor companion at the hold'em table: a fold this hand gives back what was put in.
+var _guard_armed := false
+## Cerberus companion: already sniffed this hand.
+var _smelled := false
 var _result_panel: PanelContainer
 var _result_title: Label
+## Holds the result text so a long text scrolls instead of pushing the buttons off screen.
+var _result_scroll: ScrollContainer
 var _result_label: Label
 var _result_mine: HBoxContainer
 var _result_theirs: HBoxContainer
 var _next_button: Button
 var _leave_button: Button
+## Stands up mid-match; hidden while the match-end result card is up.
+var _get_up_button: Button
 var _banner: Label
 var _emote: Label
 var _overlay: PanelContainer
@@ -271,6 +308,15 @@ var _overlay_title: Label
 var _overlay_body: Label
 var _overlay_next: Button
 var _overlay_skip: Button
+## Rules / tutorial card internals: the scrolling body, page buttons and the close button.
+var _overlay_card: PanelContainer
+var _overlay_scroll: ScrollContainer
+var _overlay_prev: Button
+var _overlay_close: Button
+var _overlay_page_label: Label
+## The rules text split into pages that fit the card (rules mode only).
+var _rules_pages: Array[String] = []
+var _rules_page := 0
 var _rules_button: Button
 var _last_banner := ""
 var _last_banner_color := Color.WHITE
@@ -317,6 +363,8 @@ func _start_hand() -> void:
 	_peeked = -1
 	_whispered = false
 	_stash_armed = false
+	_guard_armed = false
+	_smelled = false
 	button = 1 - button
 	var deck := Cards.new_deck(rng)
 	player_hole = [deck[0], deck[1]]
@@ -499,6 +547,16 @@ func _resolve() -> void:
 	if winner != 1 and _stash_armed:
 		_stash_armed = false
 		lines.append("이겨서 미믹의 비상금은 그냥 날아갔다.")
+	if _guard_armed:
+		_guard_armed = false
+		var back := mini(_stack_at_hand_start - player_stack, opp_stack) if betting.folded == 0 else 0
+		if back > 0:
+			player_stack += back
+			opp_stack -= back
+			_companion_say("armor", "철컹. 물러서는 길은 내가 막았다. %d개 돌려받아라." % back)
+			lines.append("갑옷 동료가 엄호해서 건 칩 %d개를 돌려받았다." % back)
+		else:
+			lines.append("갑옷 동료의 엄호는 쓸 일이 없었다.")
 	Game.soul_chips = player_stack
 	Game.count_hand(_game_id())
 	phase = Phase.RESULT
@@ -530,10 +588,23 @@ func _resolve() -> void:
 		lines.append(tilt_line)
 
 	var text := "\n".join(lines)
+	await _after_hand(text)
+
+
+## After a hand that did not end the match: keep the banner, then deal the next hand.
+## The result card is reserved for a win (the opponent is broke) or a loss (the player is).
+func _after_hand(text: String) -> void:
 	if opp_stack <= 0 or player_stack <= 0:
 		_end_match(text)
-	else:
-		_show_result(text, true)
+		return
+	_update_ui()
+	await get_tree().create_timer(1.6).timeout
+	if not is_inside_tree() or _result_panel.visible:
+		return
+	if player_stack <= 0 or opp_stack <= 0:
+		_end_match(text)
+		return
+	_start_hand()
 
 
 func _end_match(prefix: String = "") -> void:
@@ -552,7 +623,7 @@ func _end_match(prefix: String = "") -> void:
 		_deal_say("%s의 칩이 바닥났습니다. 현상금 %d을(를) 드립니다." % [opp["name"], bounty])
 		_show_banner("완승!", COLOR_GOLD)
 		_count_up_chips(before, player_stack)
-		var skill: Dictionary = Game.COMPANION_SKILLS[opp["id"]]
+		var skill: Dictionary = Game.companion_skill(opp["id"], _game_id())
 		text += "%s의 칩을 모두 땄다!  현상금 +%d  ·  악명 +%d\n%s이(가) 동료가 되었다 · %s: %s" % [
 			opp["name"], bounty, 3 * Game.floor_number, opp["name"], skill["skill"], skill["desc"]]
 		_show_result(text, false)
@@ -631,7 +702,9 @@ func _game_title() -> String:
 
 
 func _tutorial_pages() -> Array:
-	return TUTORIAL_PAGES
+	var pages := TUTORIAL_PAGES.duplicate(true)
+	pages[3][1] = String(pages[3][1]) % [small_blind, big_blind, small_blind]
+	return pages
 
 
 func _rules_title() -> String:
@@ -639,7 +712,7 @@ func _rules_title() -> String:
 
 
 func _rules_text() -> String:
-	return HAND_RANKS_TEXT + "\n\n" + TUTORIAL_PAGES[3][1]
+	return HAND_RANKS_TEXT + "\n\n" + _tutorial_pages()[3][1]
 
 
 ## Chips in the middle of the table right now.
@@ -661,15 +734,22 @@ func _render_tutorial_page() -> void:
 	var pages := _tutorial_pages()
 	var page: Array = pages[_tutorial_page]
 	_overlay_title.text = "딜러의 설명 %d/%d · %s" % [_tutorial_page + 1, pages.size(), page[0]]
-	_overlay_body.text = page[1]
-	_overlay_next.text = "시작하기" if _tutorial_page == pages.size() - 1 else "다음"
+	_set_overlay_body(page[1])
+	_overlay_next.text = "시작하기" if _tutorial_page == pages.size() - 1 else "다음 ▶"
 	_overlay_skip.visible = _tutorial_page < pages.size() - 1
+	_overlay_prev.visible = _tutorial_page > 0
+	_overlay_close.visible = false
+	_overlay_page_label.visible = false
 
 
 func _on_overlay_next() -> void:
 	_play("tick")
 	if _rules_only:
-		_overlay.visible = false
+		if _rules_page < _rules_pages.size() - 1:
+			_rules_page += 1
+			_render_rules_page()
+		else:
+			_close_overlay()
 		return
 	if _tutorial_page < _tutorial_pages().size() - 1:
 		_tutorial_page += 1
@@ -678,10 +758,26 @@ func _on_overlay_next() -> void:
 		_finish_tutorial()
 
 
+func _on_overlay_prev() -> void:
+	_play("tick")
+	if _rules_only:
+		_rules_page = maxi(_rules_page - 1, 0)
+		_render_rules_page()
+	else:
+		_tutorial_page = maxi(_tutorial_page - 1, 0)
+		_render_tutorial_page()
+
+
 func _finish_tutorial() -> void:
 	_overlay.visible = false
 	Game.tutorial_done[_game_id()] = true
 	_start_hand()
+
+
+func _close_overlay() -> void:
+	if not _rules_only:
+		return
+	_overlay.visible = false
 
 
 func _on_rules_pressed() -> void:
@@ -689,11 +785,51 @@ func _on_rules_pressed() -> void:
 	if phase == Phase.TUTORIAL:
 		return
 	_rules_only = true
-	_overlay_title.text = _rules_title()
-	_overlay_body.text = _rules_text()
-	_overlay_next.text = "닫기"
-	_overlay_skip.visible = false
+	_rules_pages = _paginate(_rules_text())
+	_rules_page = 0
+	_render_rules_page()
 	_overlay.visible = true
+
+
+func _render_rules_page() -> void:
+	var count := _rules_pages.size()
+	_overlay_title.text = _rules_title()
+	_set_overlay_body(_rules_pages[_rules_page])
+	_overlay_page_label.text = "%d / %d" % [_rules_page + 1, count]
+	_overlay_page_label.visible = count > 1
+	_overlay_prev.visible = _rules_page > 0
+	_overlay_next.visible = true
+	_overlay_next.text = "다음 ▶" if _rules_page < count - 1 else "닫기"
+	_overlay_skip.visible = false
+	_overlay_close.visible = _rules_page < count - 1
+
+
+func _set_overlay_body(text: String) -> void:
+	_overlay_body.text = text
+	_overlay_scroll.scroll_vertical = 0
+
+
+## Splits long rules text into pages at blank lines so each page fits the card without
+## scrolling (a single section taller than the card still scrolls inside its page).
+func _paginate(text: String) -> Array[String]:
+	var pages: Array[String] = []
+	var current := ""
+	for section in text.split("\n\n"):
+		var candidate := section if current == "" else current + "\n\n" + section
+		if current != "" and _text_height(candidate) > OVERLAY_BODY_SIZE.y:
+			pages.append(current)
+			current = section
+		else:
+			current = candidate
+	if current != "" or pages.is_empty():
+		pages.append(current)
+	return pages
+
+
+func _text_height(text: String) -> float:
+	var font: Font = UI_FONT
+	var size := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, OVERLAY_BODY_SIZE.x - 16, OVERLAY_BODY_FONT)
+	return size.y
 
 
 # ---------------------------------------------------------------- 3D scene (pixel-art render)
@@ -1009,10 +1145,14 @@ func _load_model(key: String, height: float) -> Node3D:
 	return model
 
 
-func _set_pose(expr: String) -> void:
+func _set_pose(expr: String, burst: bool = true) -> void:
 	if not _opp_model or not POSES.has(expr):
 		return
-	_pose_shake = POSES[expr][1]
+	# A new trembling pose starts one short shake burst; holding or returning to it does not.
+	if expr != _pose_expr and burst and float(POSES[expr][1]) > 0.0:
+		_pose_shake = POSES[expr][1]
+		_shake_left = SHAKE_BURST
+	_pose_expr = expr
 	if not _opp_skeleton:
 		_pose_target = POSES[expr][0]
 		return
@@ -1083,7 +1223,7 @@ func _process(delta: float) -> void:
 		_expression_lock -= delta
 		if _expression_lock <= 0.0:
 			_opp_sprite.texture = _portraits[_base_expression]
-			_set_pose(_base_expression)
+			_set_pose(_base_expression, false)
 		return
 	_blink_timer -= delta
 	if _blink_timer <= 0.0:
@@ -1113,9 +1253,11 @@ func _animate_world(delta: float) -> void:
 	_env.ambient_light_energy = lerpf(0.55, 0.28, _mood)
 	_vignette.modulate.a = lerpf(0.6, 1.0, _mood)
 	_opp_sprite.scale = Vector3(1.0, 1.0 + sin(_time * 2.1) * 0.012, 1.0)
+	_shake_left = maxf(0.0, _shake_left - delta)
+	var shake_now := _pose_shake * minf(1.0, _shake_left / (SHAKE_BURST * 0.4))
 	if _opp_model:
 		_pose_now = _pose_now.lerp(_pose_target, minf(1.0, delta * 9.0))
-		var shake := sin(_time * 38.0) * _pose_shake * 3.0
+		var shake := sin(_time * 38.0) * shake_now * 3.0
 		_opp_model.rotation_degrees = Vector3(
 			_pose_now.x + sin(_time * 1.3) * 1.2,
 			_pose_now.y + sin(_time * 0.55) * 4.0 + shake,
@@ -1132,7 +1274,7 @@ func _animate_world(delta: float) -> void:
 			_bone_now[bone] = now
 			live[bone] = now
 		# Breathing and a restless head, plus a tremble when angry or scared.
-		var tremble := sin(_time * 34.0) * _pose_shake * 4.0
+		var tremble := sin(_time * 34.0) * shake_now * 4.0
 		live["spine"] = live.get("spine", Vector3.ZERO) + Vector3(sin(_time * 2.1) * 1.8, 0, 0)
 		live["head"] = live.get("head", Vector3.ZERO) + Vector3(sin(_time * 1.3) * 2.0, sin(_time * 0.5) * 5.0, tremble)
 		_pose_bones(_opp_skeleton, live)
@@ -1308,7 +1450,7 @@ func _reset_pose() -> void:
 	_base_expression = "angry" if ai.tilt > 0 else "idle"
 	_opp_sprite.texture = _portraits[_base_expression]
 	_expression_lock = 0.0
-	_set_pose(_base_expression)
+	_set_pose(_base_expression, false)
 
 
 func _emote_show(text: String, color: Color) -> void:
@@ -1318,7 +1460,12 @@ func _emote_show(text: String, color: Color) -> void:
 	var head := _screen_of(_opp_sprite.position + Vector3(0.5, 0.38, 0))
 	if _opp_body:
 		head = _screen_of(Vector3(0.55, _opp_height * 0.95, _opp_body.position.z))
-	_emote.position = head - Vector2(0, _emote.size.y)
+	# Keep it below the top bar (name plate with its mood line, music / rules / notebook buttons)
+	# and left of the top-right buttons, even for tall models whose head is near the top.
+	var at := head - Vector2(0, _emote.size.y)
+	at.y = maxf(at.y, EMOTE_MIN_Y)
+	at.x = clampf(at.x, 250.0, 850.0 - _emote.size.x)
+	_emote.position = at
 	_emote.visible = true
 	_emote.pivot_offset = _emote.size * 0.5
 	_emote.scale = Vector2.ONE * 0.4
@@ -1435,6 +1582,7 @@ func _set_pile(node: Node3D, chips: int, at: Vector2, colors: Array) -> void:
 	node.set_meta("colors", colors)
 	for child in node.get_children():
 		child.queue_free()
+	chips = _pile_chips(chips)
 	var per_stack := maxi(CHIPS_PER_STACK, ceili(float(chips) / STACK_SPOTS.size()))
 	var stacks := ceili(float(chips) / per_stack)
 	var noise := 17
@@ -1450,6 +1598,13 @@ func _set_pile(node: Node3D, chips: int, at: Vector2, colors: Array) -> void:
 			var wobble := Vector2(float(noise % 7) - 3.0, float(noise % 5) - 2.0) * 0.0018
 			chip.position = Vector3(spot.x + wobble.x, CHIP_H * (k + 0.5), spot.y + wobble.y)
 			node.add_child(chip)
+
+
+## How many chip meshes to draw for a pile of `chips` (exact while small, capped when rich).
+static func _pile_chips(chips: int) -> int:
+	if chips <= PILE_EXACT:
+		return chips
+	return mini(PILE_MAX, PILE_EXACT + int(sqrt(float(chips - PILE_EXACT)) * 4.0))
 
 
 func _chip_material(color: Color) -> StandardMaterial3D:
@@ -1649,8 +1804,11 @@ func _build_ui() -> void:
 
 	# Actions, bottom right: turn line, raise stepper, four big buttons.
 	_turn_label = _label(_ui, 19, COLOR_TEXT)
-	_turn_label.position = Vector2(660, 560)
-	_turn_label.size = Vector2(330, 40)
+	# Right-aligned so a long line grows left, never under the raise -/+ buttons at x 1000.
+	_turn_label.position = Vector2(470, 560)
+	_turn_label.size = Vector2(520, 40)
+	_turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_turn_label.clip_text = true
 	_turn_label.add_theme_constant_override("outline_size", 8)
 	_turn_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_raise_less = _button(_ui, "−", "dark", _step_raise.bind(-1), Vector2(56, 44))
@@ -1672,6 +1830,10 @@ func _build_ui() -> void:
 		action_button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		action_button.add_theme_constant_override("h_separation", 4)
 		action_button.add_theme_constant_override("icon_max_width", 30)
+
+	# Same idea as odd-even: stand up without waiting for the match to end.
+	_get_up_button = _button(_ui, "일어나기", "dark", _leave, Vector2(130, 48))
+	_get_up_button.position = Vector2(248, 656)
 
 	# Notebook drop-down (toggled from the top-right button).
 	_notebook_panel = _panel(_ui, "panel", Vector2(812, 66))
@@ -1701,7 +1863,11 @@ func _build_ui() -> void:
 	var result_box := _vbox(_result_panel, 12)
 	_result_title = _label(result_box, 40, COLOR_GOLD)
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_label = _label(result_box, 18, COLOR_TEXT)
+	_result_scroll = ScrollContainer.new()
+	_result_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	result_box.add_child(_result_scroll)
+	_result_label = _label(_result_scroll, 18, COLOR_TEXT)
+	_result_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_label.custom_minimum_size = Vector2(580, 0)
@@ -1720,29 +1886,69 @@ func _build_ui() -> void:
 	_leave_button = _button(buttons, "일어나기", "dark", _leave, Vector2(170, 64))
 	_result_panel.visible = false
 
-	# Tutorial / rules: a dealer card with the dealer's portrait.
-	_overlay = _panel(_ui, "panel", Vector2(190, 70))
-	_overlay.custom_minimum_size = Vector2(900, 0)
+	# Tutorial / rules: a dealer card with the dealer's portrait. It lives on its own layer
+	# above every game button, dims the table and swallows clicks while it is open, and its
+	# text scrolls and pages so nothing runs off the screen or hides under the buttons.
+	var overlay_layer := CanvasLayer.new()
+	overlay_layer.layer = 4
+	add_child(overlay_layer)
+	var overlay_root := Control.new()
+	overlay_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay_root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	overlay_root.theme = theme
+	overlay_layer.add_child(overlay_root)
+	_overlay = PanelContainer.new()
+	var shade := StyleBoxFlat.new()
+	shade.bg_color = Color(0.03, 0.02, 0.04, 0.62)
+	_overlay.add_theme_stylebox_override("panel", shade)
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay_root.add_child(_overlay)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(center)
+	_overlay_card = _panel(center, "panel", Vector2.ZERO)
+	_overlay_card.custom_minimum_size = Vector2(920, 0)
 	var overlay_row := HBoxContainer.new()
 	overlay_row.add_theme_constant_override("separation", 22)
-	_overlay.add_child(overlay_row)
+	_overlay_card.add_child(overlay_row)
 	var portrait := TextureRect.new()
 	portrait.texture = load(TABLE_ART + "dealer_idle.png")
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.custom_minimum_size = Vector2(132, 192)
+	portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	overlay_row.add_child(portrait)
 	var overlay_column := _vbox(overlay_row, 14)
-	_overlay_title = _label(overlay_column, 26, COLOR_DEALER)
-	_overlay_body = _label(overlay_column, 19, COLOR_TEXT)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 12)
+	overlay_column.add_child(title_row)
+	_overlay_title = _label(title_row, 26, COLOR_DEALER)
+	_overlay_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_overlay_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overlay_close = _button(title_row, "× 닫기", "dark", _close_overlay, Vector2(110, 44))
+	_overlay_close.add_theme_font_size_override("font_size", 17)
+	_overlay_scroll = ScrollContainer.new()
+	_overlay_scroll.custom_minimum_size = OVERLAY_BODY_SIZE
+	_overlay_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_overlay_scroll.follow_focus = false
+	overlay_column.add_child(_overlay_scroll)
+	_overlay_body = _label(_overlay_scroll, OVERLAY_BODY_FONT, COLOR_TEXT)
 	_overlay_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_overlay_body.custom_minimum_size = Vector2(680, 0)
+	_overlay_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_overlay_body.custom_minimum_size = Vector2(OVERLAY_BODY_SIZE.x - 16, 0)
 	var overlay_buttons := HBoxContainer.new()
 	overlay_buttons.alignment = BoxContainer.ALIGNMENT_END
 	overlay_buttons.add_theme_constant_override("separation", 12)
 	overlay_column.add_child(overlay_buttons)
+	_overlay_prev = _button(overlay_buttons, "◀ 이전", "dark", _on_overlay_prev, Vector2(130, 60))
+	_overlay_page_label = _label(overlay_buttons, 18, COLOR_MUTED)
+	_overlay_page_label.custom_minimum_size = Vector2(70, 0)
+	_overlay_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_overlay_page_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_overlay_skip = _button(overlay_buttons, "설명 건너뛰기", "dark", _finish_tutorial, Vector2(180, 60))
-	_overlay_next = _button(overlay_buttons, "다음", "brass", _on_overlay_next, Vector2(150, 60))
+	_overlay_next = _button(overlay_buttons, "다음 ▶", "brass", _on_overlay_next, Vector2(150, 60))
 	_overlay.visible = false
 
 	_update_tilt_visual()
@@ -1752,16 +1958,26 @@ func _build_ui() -> void:
 
 ## One button per companion down the left side: tap to use its skill (or hear its advice).
 func _build_companion_bar() -> void:
-	var column := _vbox(_ui, 6)
-	column.position = Vector2(16, 70)
+	# Up to four companions: one column of wide buttons. More than four (8 by floor 5):
+	# two columns of compact buttons, so the bar never runs down over the dealer and hand.
+	var compact := Game.companions.size() > COMPANION_ONE_COLUMN
+	_companion_column = GridContainer.new()
+	_companion_column.columns = 2 if compact else 1
+	_companion_column.add_theme_constant_override("h_separation", 6)
+	_companion_column.add_theme_constant_override("v_separation", 6)
+	_companion_column.position = Vector2(16, 70)
+	_ui.add_child(_companion_column)
+	var size := Vector2(184, 40) if compact else Vector2(226, 46)
 	for id in Game.companions:
-		var button := _button(column, "", "dark", _use_companion.bind(id), Vector2(226, 46))
+		var button := _button(_companion_column, "", "dark", _use_companion.bind(id), size)
 		button.icon = load("res://assets/sprites/%s_0.png" % Game.opponents[id]["art"])
 		button.expand_icon = true
-		button.add_theme_constant_override("icon_max_width", 30)
-		button.add_theme_constant_override("h_separation", 8)
-		button.add_theme_font_size_override("font_size", 16)
+		button.add_theme_constant_override("icon_max_width", 26 if compact else 30)
+		button.add_theme_constant_override("h_separation", 6 if compact else 8)
+		button.add_theme_font_size_override("font_size", 14 if compact else 16)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.clip_text = true
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_companion_buttons[id] = button
 	_companion_bubble = PanelContainer.new()
 	_companion_bubble.add_theme_stylebox_override("panel", _skin["bubble"])
@@ -1793,6 +2009,10 @@ func _can_use_companion(id: String) -> bool:
 			return _peeked < 0 and _opp_card_rects.size() == 2
 		"imp":
 			return not _whispered and phase == Phase.BET
+		"armor":
+			return not _guard_armed and phase == Phase.BET
+		"cerberus":
+			return not _smelled
 	return false
 
 
@@ -1801,7 +2021,7 @@ func _update_companions() -> void:
 	for id in _companion_buttons:
 		var button: Button = _companion_buttons[id]
 		var left := Game.charges_left(id)
-		var skill: Dictionary = Game.COMPANION_SKILLS[id]
+		var skill: Dictionary = Game.companion_skill(id, _game_id())
 		button.visible = left > 0 or (id == "mimic" and _stash_armed)
 		if id == "mimic" and _stash_armed:
 			button.text = "%s · 비상금 걸림" % _companion_short(id)
@@ -1838,6 +2058,22 @@ func _apply_companion(id: String) -> void:
 			_whispered = true
 			_play("flip")
 			_companion_say(id, IMP_WHISPERS[opp_plan])
+		"armor":
+			_guard_armed = true
+			_companion_say(id, "철컹. 이번 판은 물러서도 내가 엄호한다. 폴드하면 건 칩을 돌려받아.")
+		"cerberus":
+			_smelled = true
+			_companion_say(id, "킁킁… " + _cerberus_holdem_smell())
+
+
+## The cerberus pup sniffs the monster's two cards: a pair, and how many are big (10 and up).
+func _cerberus_holdem_smell() -> String:
+	var a := Cards.rank_of(opp_hole[0])
+	var b := Cards.rank_of(opp_hole[1])
+	if a == b:
+		return "같은 냄새가 두 번 나! 페어야."
+	var big := (1 if a >= 10 else 0) + (1 if b >= 10 else 0)
+	return ["페어 냄새는 없어. 큰 카드 냄새도 안 나.", "페어 냄새는 없어. 큰 카드 한 장 냄새.", "페어 냄새는 없어. 둘 다 큰 카드 냄새야."][big]
 
 
 ## The goblin teaches pot odds: compare the chance to win with the share of the pot a call costs.
@@ -1868,10 +2104,22 @@ func _mimic_stash() -> int:
 func _companion_say(id: String, text: String) -> void:
 	if not _companion_bubble:
 		return
-	var index := Game.companions.find(id)
+	# Line the bubble up with the speaker's button; spent buttons are hidden and the
+	# column closes up, so count only the ones still showing above it.
+	var index := 0
+	for other in Game.companions:
+		if other == id:
+			break
+		if _companion_buttons.has(other) and (_companion_buttons[other] as Button).visible:
+			index += 1
 	_companion_bubble_label.text = "%s: %s" % [_companion_short(id), text]
 	_companion_bubble.reset_size()
-	_companion_bubble.position = Vector2(250, 70 + maxi(index, 0) * 52)
+	# A wrapping label only knows its height after a layout pass, so size the bubble again then.
+	_companion_bubble.call_deferred("reset_size")
+	var cols := _companion_column.columns
+	var row_h := 46.0 if cols > 1 else 52.0
+	var right := _companion_column.position.x + _companion_column.get_combined_minimum_size().x
+	_companion_bubble.position = Vector2(right + 10, 70 + (index / cols) * row_h)
 	_companion_bubble.visible = true
 	_companion_bubble.modulate.a = 1.0
 	if _companion_bubble_tween and _companion_bubble_tween.is_valid():
@@ -1906,6 +2154,7 @@ func _mini_hand(parent: Control, title: String) -> HBoxContainer:
 
 func _fill_mini_hand(row: HBoxContainer, cards: Array, face_up: bool) -> void:
 	for child in row.get_children():
+		row.remove_child(child)
 		child.queue_free()
 	for card in cards:
 		var rect := _make_card_rect(Vector2(66, 90))
@@ -1915,6 +2164,14 @@ func _fill_mini_hand(row: HBoxContainer, cards: Array, face_up: bool) -> void:
 
 func _update_actions() -> void:
 	if not _fold_button:
+		return
+	if _result_panel.visible:
+		for b in [_fold_button, _call_button, _raise_button, _all_in_button]:
+			b.visible = false
+		_raise_less.visible = false
+		_raise_more.visible = false
+		if _get_up_button:
+			_get_up_button.visible = false
 		return
 	var my_turn := phase == Phase.BET and betting != null and not betting.finished and betting.actor == 0
 	var show_actions := phase == Phase.BET or phase == Phase.DEALING
@@ -1940,6 +2197,11 @@ func _update_actions() -> void:
 		_turn_label.add_theme_color_override("font_color", COLOR_MUTED)
 	else:
 		_turn_label.text = ""
+	if _get_up_button:
+		# On your turn, or in the brief pause after a hand. Hidden under the match-end card.
+		var can_leave := my_turn or (phase == Phase.RESULT and not _result_panel.visible)
+		_get_up_button.visible = can_leave
+		_get_up_button.disabled = not can_leave
 
 
 func _show_rows() -> void:
@@ -2009,6 +2271,8 @@ func _update_notebook() -> void:
 func _toggle_notebook() -> void:
 	_play("tick")
 	_notebook_panel.visible = not _notebook_panel.visible
+	# Draw over emotes and bubbles that were added to the UI later.
+	_notebook_panel.move_to_front()
 
 
 func _show_result(text: String, can_continue: bool) -> void:
@@ -2020,11 +2284,37 @@ func _show_result(text: String, can_continue: bool) -> void:
 	_fill_mini_hand(_result_theirs, opp_hole, showdown)
 	_next_button.visible = can_continue
 	_leave_button.text = "일어나기" if can_continue else "테이블 떠나기"
+	if _get_up_button:
+		_get_up_button.visible = false
 	_result_panel.visible = true
+	_fit_result_panel()
+	# Subclasses refill the card rows after this; fit again once they have.
+	call_deferred("_fit_result_panel")
 	_result_panel.scale = Vector2.ONE * 0.9
-	_result_panel.pivot_offset = Vector2(310, 150)
 	var tween := create_tween()
 	tween.tween_property(_result_panel, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Keeps the result card inside the screen: the text gets only the height left over by the
+## title, cards and buttons (and scrolls past that), and the card moves up when it is tall.
+func _fit_result_panel() -> void:
+	if not _result_panel.visible:
+		return
+	var view := _ui.size if _ui.size.y > 0.0 else get_viewport().get_visible_rect().size
+	_result_label.size.x = maxf(_result_label.size.x, _result_label.custom_minimum_size.x)
+	var text_height := _result_label.get_combined_minimum_size().y
+	_result_scroll.custom_minimum_size.y = 0.0
+	var rest := _result_panel.get_combined_minimum_size().y
+	var room := view.y - RESULT_MARGIN * 2.0 - rest
+	_result_scroll.custom_minimum_size.y = clampf(text_height, 0.0, maxf(room, RESULT_MIN_TEXT))
+	_result_scroll.scroll_vertical = 0
+	_result_panel.reset_size()
+	var size := _result_panel.size
+	var top := minf(RESULT_TOP, view.y - RESULT_MARGIN - size.y)
+	_result_panel.position = Vector2(
+		roundf(maxf(RESULT_MARGIN, (view.x - size.x) * 0.5)),
+		roundf(maxf(RESULT_MARGIN, top)))
+	_result_panel.pivot_offset = size * 0.5
 
 
 func _show_banner(text: String, color: Color) -> void:

@@ -15,13 +15,32 @@ const RIGS := {
 		"shoulder": Vector3(0.1, 0.42, 0.0), "elbow": Vector3(0.25, 0.47, 0.0), "wrist": Vector3(0.33, 0.52, 0.0),
 		"tip": Vector3(0.45, 0.58, 0.0), "body_r": 0.12, "arm_r": 0.035, "hand_r": 0.05},
 }
+## Non-humanoid or object-holding models (armor, gargoyle, arachne, cerberus): `no_arms` parks the
+## arm bones far from the mesh so only hips, spine and head carry weights; `hips_z`/`neck_z` shift
+## the spine axis forward/back when the body is not centred on z = 0.
+const RIGS_EXTRA := {
+	"armor": {"hips": 0.15, "neck": 0.34, "top": 0.95, "head_r": 0.3, "head_min_y": 0.36, "head_half_w": 0.5,
+		"no_arms": true, "hips_z": 0.0, "neck_z": 0.0, "body_r": 0.2, "arm_r": 0.05, "hand_r": 0.06},
+	"gargoyle": {"hips": 0.2, "neck": 0.42, "top": 0.72, "head_r": 0.14, "head_min_y": 0.45, "head_half_w": 0.17,
+		"no_arms": true, "hips_z": -0.05, "neck_z": 0.2, "body_r": 0.2, "arm_r": 0.05, "hand_r": 0.06},
+	"arachne": {"hips": 0.2, "neck": 0.46, "top": 1.0, "head_r": 0.22, "head_min_y": 0.47, "head_half_w": 0.5,
+		"no_arms": true, "hips_z": -0.08, "neck_z": -0.05, "body_r": 0.2, "arm_r": 0.05, "hand_r": 0.06},
+	"cerberus": {"hips": 0.2, "neck": 0.5, "top": 1.0, "head_r": 0.2, "head_min_y": 0.52, "head_half_w": 0.6,
+		"no_arms": true, "hips_z": -0.05, "neck_z": 0.05, "body_r": 0.25, "arm_r": 0.05, "hand_r": 0.06},
+}
 const BONES := ["hips", "spine", "head", "arm_l", "forearm_l", "hand_l", "arm_r", "forearm_r", "hand_r"]
 const SOFTNESS := 0.018
 
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	var rig: Dictionary = RIGS[args[2]]
+	var rig: Dictionary = RIGS[args[2]] if RIGS.has(args[2]) else RIGS_EXTRA[args[2]]
+	if rig.get("no_arms", false):
+		rig = rig.duplicate()
+		rig["shoulder"] = Vector3(3.0, 0.3, 0.0)
+		rig["elbow"] = Vector3(3.1, 0.3, 0.0)
+		rig["wrist"] = Vector3(3.2, 0.3, 0.0)
+		rig["tip"] = Vector3(3.3, 0.3, 0.0)
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	doc.append_from_file(args[0], state)
@@ -30,8 +49,8 @@ func _initialize() -> void:
 	var material := importer.get_surface_material(0)
 
 	# Joint positions (model space). +X is the character's left side in these models.
-	var hips := Vector3(0, rig["hips"], 0)
-	var neck := Vector3(0, rig["neck"], 0)
+	var hips := Vector3(0, rig["hips"], rig.get("hips_z", 0.0))
+	var neck := Vector3(0, rig["neck"], rig.get("neck_z", 0.0))
 	var chest := hips.lerp(neck, 0.5)
 	var joints := {
 		"hips": hips, "spine": chest, "head": neck,
@@ -54,9 +73,9 @@ func _initialize() -> void:
 
 	# Shapes each bone owns: capsules [a, b, radius].
 	var shapes := {
-		"hips": [Vector3(0, 0.0, 0), hips, rig["body_r"]],
+		"hips": [Vector3(0, 0.0, hips.z), hips, rig["body_r"]],
 		"spine": [hips, neck, rig["body_r"]],
-		"head": [neck + Vector3(0, rig["head_r"] * 0.9, 0), Vector3(0, rig["top"] - rig["head_r"], 0), rig["head_r"]],
+		"head": [neck + Vector3(0, rig["head_r"] * 0.9, 0), Vector3(0, rig["top"] - rig["head_r"], neck.z), rig["head_r"]],
 		"arm_l": [rig["shoulder"], rig["elbow"], rig["arm_r"]],
 		"forearm_l": [rig["elbow"], rig["wrist"], rig["arm_r"]],
 		"hand_l": [rig["wrist"], rig["tip"], rig["hand_r"]],

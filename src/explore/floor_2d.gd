@@ -621,8 +621,7 @@ func _update_prompt() -> void:
 		if Game.defeated.has(near_table):
 			text = "빈 테이블 · %s은(는) 이제 내 뒤를 따라다닌다" % data["name"]
 		else:
-			var b := Game.blinds()
-			text = "탭 또는 E: %s와 홀덤 · 상대 칩 %d · 블라인드 %d/%d" % [data["name"], data["chips"], b[0], b[1]]
+			text = "탭 또는 E: %s · %s · 상대 칩 %d · %s" % [Game.GAME_NAMES.get(Game.floor_game(), "홀덤"), data["name"], data["chips"], _stake_text()]
 	elif near_altar:
 		anchor = ALTAR + Vector2(0, -28)
 		text = "탭 또는 E: 악명 제단 · 모은 악명 %d" % Game.infamy
@@ -644,6 +643,18 @@ func _update_prompt() -> void:
 	_prompt_panel.position = Vector2(clampf(screen.x - _prompt_panel.size.x * 0.5, 12, 1268 - _prompt_panel.size.x), clampf(screen.y - _prompt_panel.size.y, 90, 640))
 
 
+## The stake line for this floor's game, for the table prompt.
+func _stake_text() -> String:
+	match Game.floor_game():
+		"oddeven":
+			var r := Game.bets()
+			return "한 판 %d~%d칩" % [r[0], r[1]]
+		"blackjack", "liar":
+			return "참가비 %d칩" % Game.ante()
+	var b := Game.blinds()
+	return "블라인드 %d/%d" % [b[0], b[1]]
+
+
 func _interact() -> void:
 	if _altar_panel and _altar_panel.visible:
 		return
@@ -659,7 +670,7 @@ func _interact() -> void:
 		if Game.can_go_up():
 			_play_climb()
 		elif Game.all_defeated():
-			_show_message("%d층부터는 블랙잭 테이블이에요. 아직 만드는 중!" % (Game.floor_number + 1))
+			_show_message("%d층부터는 %s 테이블이에요. 아직 만드는 중!" % [Game.floor_number + 1, Game.GAME_NAMES.get(Game.floor_game(Game.floor_number + 1), "새 게임")])
 		else:
 			_show_message("계단이 잠겨 있다. 이 층의 두 테이블을 모두 이겨야 한다.")
 

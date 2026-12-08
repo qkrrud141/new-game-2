@@ -8,6 +8,8 @@ const TABLE_SCENE := "res://scenes/table_3d.tscn"
 const GAME_SCENES := {
 	"holdem": "res://scenes/table_3d.tscn",
 	"oddeven": "res://scenes/oddeven_3d.tscn",
+	"blackjack": "res://scenes/blackjack_3d.tscn",
+	"liar": "res://scenes/liars_dice_3d.tscn",
 }
 const GAME_NAMES := {"holdem": "텍사스 홀덤", "oddeven": "홀짝", "blackjack": "블랙잭", "liar": "라이어 다이스"}
 ## The game each floor plays, floors 1-9 (5 is the rest floor). Floor 10 is a poker boss.
@@ -23,6 +25,8 @@ const MUSIC := {
 const MUSIC_DB := {"floor": -11.0, "table": -9.0}
 const SILENT_DB := -60.0
 const META_PATH := "user://meta.cfg"
+const OPENING_SCENE := "res://scenes/opening.tscn"
+const TITLE_SCENE := "res://scenes/title.tscn"
 const REVIVE_CHIPS := 10
 
 ## What a beaten monster does once it joins you. Every skill is one use for the whole run:
@@ -32,6 +36,39 @@ const COMPANION_SKILLS := {
 	"rat": {"skill": "훔쳐보기", "desc": "상대의 숨긴 것을 하나 훔쳐본다", "charges": 1},
 	"mimic": {"skill": "비상금", "desc": "이번 판에 걸어 두면, 지는 경우 잃은 칩 절반을 돌려준다", "charges": 1},
 	"imp": {"skill": "속삭임", "desc": "상대의 속셈을 귓속말로 알려 준다", "charges": 1},
+	"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 지는 경우 한 번 막아 준다", "charges": 1},
+	"cerberus": {"skill": "냄새", "desc": "상대가 숨긴 것의 냄새를 맡아 대충 알려 준다", "charges": 1},
+	# Floor 4 monsters. So far only their liar's dice skills exist (floors 6-9 add the rest).
+	"arachne": {"skill": "별 세기", "desc": "상대 컵 속 별(1)이 몇 개인지 알려 준다", "charges": 1},
+	"gargoyle": {"skill": "돌 얼굴", "desc": "이번 판 한 번, 상대가 '거짓말!'을 못 하고 더 불러야 한다", "charges": 1},
+}
+## The same companions do something that fits each game. Missing entries fall back to
+## COMPANION_SKILLS. Uses are still shared: one per run, whatever the game.
+const GAME_SKILLS := {
+	"holdem": {
+		"armor": {"skill": "엄호", "desc": "이번 판에 걸어 두면, 폴드해도 건 칩을 돌려받는다"},
+		"cerberus": {"skill": "냄새", "desc": "상대 손패에 페어가 있는지, 큰 카드(10 이상)가 몇 장인지 맡는다"},
+	},
+	"oddeven": {
+		"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 지더라도 칩을 하나도 잃지 않는다"},
+		"cerberus": {"skill": "냄새", "desc": "사발 밑 구슬이 많은지(4·5개) 적은지(1~3개) 맡는다"},
+	},
+	"liar": {
+		"goblin": {"skill": "계산", "desc": "지금 선언이 맞을 확률을 내 주사위로 계산해 준다"},
+		"rat": {"skill": "훔쳐보기", "desc": "상대 컵 속 주사위 두 개를 훔쳐본다"},
+		"mimic": {"skill": "되굴리기", "desc": "내 주사위 중 쓸모없는 것들을 삼켰다가 다시 굴려 준다 (내 첫 선언 전까지)"},
+		"imp": {"skill": "속삭임", "desc": "상대가 방금 한 선언이 진짜인지 허세인지 귓속말로 알려 준다"},
+		"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 져도 참가비만큼만 잃는다"},
+		"cerberus": {"skill": "냄새", "desc": "상대 컵 속에 지금 선언한 눈이 없는지, 조금인지, 많은지 맡는다"},
+	},
+	"blackjack": {
+		"goblin": {"skill": "계산", "desc": "한 장 더 받으면 터질 확률과, 지금 멈추면 이길 확률을 계산해 준다"},
+		"rat": {"skill": "훔쳐보기", "desc": "상대가 엎은 카드를 훔쳐본다"},
+		"mimic": {"skill": "삼키기", "desc": "방금 받은 카드 한 장을 삼켜 없던 일로 만든다"},
+		"imp": {"skill": "밑장 보기", "desc": "다음에 나올 카드를 귓속말로 알려 준다"},
+		"armor": {"skill": "방패", "desc": "이번 판에 걸어 두면, 21을 넘겨도 한 번은 무승부로 막아 준다"},
+		"cerberus": {"skill": "냄새", "desc": "상대가 엎은 카드가 큰지 작은지 냄새로 맡는다"},
+	},
 }
 
 ## Permanent upgrades bought with infamy at the altar on floor 1. One cost per level.
@@ -82,16 +119,60 @@ var opponents := {
 		"color": Color(0.85, 0.2, 0.18),
 		"companion": "상대 속셈을 귓속말로 알려 준다",
 	},
+	"armor": {
+		"name": "갑옷 파수꾼",
+		"personality": OpponentAI.Personality.ARMOR,
+		"chips": 84,
+		"bounty": 32,
+		"art": "armor",
+		"color": Color(0.62, 0.66, 0.74),
+		"companion": "방패로 한 번 막아 준다",
+	},
+	"cerberus": {
+		"name": "케르베로스 삼둥이",
+		"personality": OpponentAI.Personality.CERBERUS,
+		"chips": 76,
+		"bounty": 32,
+		"art": "cerberus",
+		"color": Color(0.32, 0.26, 0.3),
+		"companion": "숨긴 것의 냄새를 맡는다",
+	},
+	# Floor 4, the forbidden archive. The arachne is an apprentice of Arachne, the liar's
+	# dice queen of the four heavenly kings (floor 38).
+	"arachne": {
+		"name": "아라크네 사서",
+		"personality": OpponentAI.Personality.ARACHNE,
+		"chips": 96,
+		"bounty": 44,
+		"art": "arachne",
+		"color": Color(0.56, 0.42, 0.7),
+		"companion": "남의 주사위를 계산해 준다",
+	},
+	"gargoyle": {
+		"name": "가고일 꼬마",
+		"personality": OpponentAI.Personality.GARGOYLE,
+		"chips": 88,
+		"bounty": 44,
+		"art": "gargoyle",
+		"color": Color(0.55, 0.58, 0.6),
+		"companion": "돌처럼 버텨 준다",
+	},
 }
 
 ## Floors built so far. The rest of the 40 are in docs/GDD.md.
 const FLOORS := {
-	1: {"area": "지하 감옥", "subtitle": "규칙을 배우는 곳", "bg": "floor1_bg", "cold": false, "opponents": ["goblin", "rat"], "blinds": [1, 2],
+	1: {"area": "지하 감옥", "subtitle": "규칙을 배우는 곳", "bg": "floor1_bg", "cold": false, "opponents": ["goblin", "rat"], "blinds": [2, 4],
 		"intro": ""},
-	2: {"area": "보물 창고", "subtitle": "홀짝 · 몸짓을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["mimic", "imp"], "blinds": [2, 4], "bets": [2, 10],
+	2: {"area": "보물 창고", "subtitle": "홀짝 · 몸짓을 읽는 곳", "bg": "floor2_bg", "cold": true, "opponents": ["mimic", "imp"], "blinds": [4, 8], "bets": [5, 12],
 		"intro": "2층은 홀짝. 쥔 구슬이 홀인지 짝인지, 몸짓을 보고 맞혀라."},
+	3: {"area": "근위대 병영", "subtitle": "블랙잭 · 21을 넘기지 마라", "bg": "floor3_bg", "cold": false, "opponents": ["armor", "cerberus"], "blinds": [6, 12], "ante": 8,
+		"intro": "3층은 블랙잭. 엎어 둔 카드는 몸짓으로 읽어라."},
+	4: {"area": "금서 서고", "subtitle": "라이어 다이스 · 거짓 선언을 가려내라", "bg": "floor4_bg", "cold": false, "opponents": ["arachne", "gargoyle"], "blinds": [8, 16], "ante": 10,
+		"intro": "4층은 라이어 다이스. 선언이 진짜인지, 몸짓을 보고 가려내라."},
+	5: {"area": "마왕군 오락실", "subtitle": "휴식층 · 한 판 최대 5칩", "bg": "floor5_bg", "cold": false, "opponents": [], "rest": true,
+		"intro": "5층은 휴식층. 경마, 슬롯, 대소 주사위, 복권을 가볍게 한 판씩."},
 }
-const LAST_BUILT_FLOOR := 2
+const LAST_BUILT_FLOOR := 5
 
 var soul_chips := START_CHIPS
 var floor_number := 1
@@ -113,6 +194,12 @@ var upgrades := {}
 var best_floor := 1
 var best_chips := START_CHIPS
 var runs := 1
+## The opening story has been watched (or skipped) once; saved with the meta progress.
+var story_seen := false
+## Watching it again from the title screen: it ends back on the title instead of the first floor.
+var opening_replay := false
+## Where save_meta/load_meta read and write (tests point it at a scratch file).
+var meta_path := META_PATH
 ## Off in test and tool runs (headless or --script) so they never read or write the player's save.
 var persist: bool = DisplayServer.get_name() != "headless" and not OS.get_cmdline_args().has("--script")
 var current_opponent_id := ""
@@ -217,6 +304,19 @@ func use_companion(id: String) -> bool:
 	return true
 
 
+## A companion's skill name and text for one game (falls back to the shared one).
+func companion_skill(id: String, game_id: String = "") -> Dictionary:
+	var skill: Dictionary = COMPANION_SKILLS.get(id, {"skill": "", "desc": "", "charges": 1}).duplicate()
+	var by_game: Dictionary = GAME_SKILLS.get(game_id, {})
+	skill.merge(by_game.get(id, {}), true)
+	return skill
+
+
+## Blackjack and liar's dice ante for this floor (each side puts this in before the cards).
+func ante() -> int:
+	return int(floor_data().get("ante", floor_number))
+
+
 func floor_game(floor_index: int = -1) -> String:
 	return FLOOR_GAMES.get(floor_number if floor_index < 0 else floor_index, "holdem")
 
@@ -296,14 +396,15 @@ func save_meta() -> void:
 	config.set_value("meta", "notebook", notebook.entries)
 	config.set_value("meta", "tutorial_done", tutorial_done)
 	config.set_value("meta", "hands_played", hands_played)
-	config.save(META_PATH)
+	config.set_value("meta", "story_seen", story_seen)
+	config.save(meta_path)
 
 
 func load_meta() -> void:
 	if not persist:
 		return
 	var config := ConfigFile.new()
-	if config.load(META_PATH) != OK:
+	if config.load(meta_path) != OK:
 		return
 	infamy = config.get_value("meta", "infamy", 0)
 	upgrades = config.get_value("meta", "upgrades", {})
@@ -313,6 +414,7 @@ func load_meta() -> void:
 	notebook.entries = config.get_value("meta", "notebook", {})
 	tutorial_done = config.get_value("meta", "tutorial_done", {})
 	hands_played = config.get_value("meta", "hands_played", {})
+	story_seen = config.get_value("meta", "story_seen", false)
 
 
 func floor_data() -> Dictionary:
@@ -338,7 +440,25 @@ func can_go_up() -> bool:
 ## From the title screen into the first floor.
 func start_game() -> void:
 	has_floor_position = false
+	if OpeningStory.should_play(story_seen):
+		opening_replay = false
+		_switch_to(OPENING_SCENE)
+		return
 	_switch_to(FLOOR_SCENE)
+
+
+## Title screen's rewatch button.
+func replay_opening() -> void:
+	opening_replay = true
+	_switch_to(OPENING_SCENE)
+
+
+## The opening ended or was skipped: remember it, then go on to the first floor (or back to the title).
+func finish_opening() -> void:
+	story_seen = true
+	save_meta()
+	_switch_to(TITLE_SCENE if opening_replay else FLOOR_SCENE)
+	opening_replay = false
 
 
 func go_up() -> void:
@@ -395,6 +515,8 @@ func _switch_to(path: String) -> void:
 	if _switching:
 		return
 	_switching = true
+	if path == FLOOR_SCENE:
+		path = floor_scene()
 	var tween := create_tween()
 	tween.tween_property(_fade_rect, "color:a", 1.0, FADE_TIME)
 	await tween.finished
@@ -497,3 +619,32 @@ func _add_keys(action: String, keys: Array) -> void:
 		var event := InputEventKey.new()
 		event.physical_keycode = key
 		InputMap.action_add_event(action, event)
+
+
+# ---------------------------------------------------------------- rest floor (floor 5)
+
+## Floors that use their own 2D scene instead of FLOOR_SCENE.
+const FLOOR_SCENES := {5: RestFloor.FLOOR_SCENE}
+
+
+func floor_scene() -> String:
+	return FLOOR_SCENES.get(floor_number, FLOOR_SCENE)
+
+
+func is_rest_floor() -> bool:
+	return bool(floor_data().get("rest", false))
+
+
+## From a rest-floor booth into its mini game. current_opponent_id holds the game id.
+func enter_rest_game(game_id: String, from_position: Vector2) -> void:
+	current_opponent_id = game_id
+	player_floor_position = from_position
+	has_floor_position = true
+	_switch_to(RestFloor.SCENE)
+
+
+func leave_rest_game(message: String) -> void:
+	note_chips()
+	save_meta()
+	last_message = message
+	_switch_to(FLOOR_SCENE)

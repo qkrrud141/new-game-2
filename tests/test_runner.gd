@@ -39,6 +39,22 @@ func _initialize() -> void:
 		"test_growth_infamy_upgrades",
 		"test_odd_even_tells_and_reads",
 		"test_odd_even_floor_setup",
+		"test_blackjack_totals",
+		"test_blackjack_compare_and_costs",
+		"test_blackjack_monster_reads",
+		"test_blackjack_tells",
+		"test_blackjack_floor_setup",
+		"test_liars_dice_rules",
+		"test_liars_dice_odds_and_plans",
+		"test_liars_dice_monster_reads",
+		"test_liars_dice_bids_are_legal",
+		"test_liars_dice_tells",
+		"test_liars_dice_floor_setup",
+		"test_armor_and_cerberus_everywhere",
+		"test_rest_floor",
+		"test_opening_story_script",
+		"test_opening_story_scene_flow",
+		"test_opening_story_seen_flag",
 	]
 	for t: String in tests:
 		if call(t) != true:
@@ -465,9 +481,9 @@ func test_growth_companions_and_stakes() -> bool:
 	check(not game.persist, "tests never touch the save file")
 	game.upgrades = {}
 	game.game_over()
-	check_eq(game.blinds(), [1, 2], "floor 1 blinds")
+	check_eq(game.blinds(), [2, 4], "floor 1 blinds")
 	game.floor_number = 2
-	check_eq(game.blinds(), [2, 4], "floor 2 blinds double")
+	check_eq(game.blinds(), [4, 8], "floor 2 blinds double")
 	check(game.opponent("mimic")["chips"] > game.opponent("goblin")["chips"] * 2, "floor 2 monsters are richer")
 	game.floor_number = 1
 	# Beating a monster: it joins, pays a bounty and earns infamy.
@@ -605,4 +621,512 @@ func test_odd_even_floor_setup() -> bool:
 	notebook.record_parity("mimic", "lid", OddEven.ODD)
 	notebook.record_parity("mimic", "lid", OddEven.EVEN)
 	check_eq(notebook.summary("mimic"), ["뚜껑 덜컥 3번 → 홀 2 · 짝 1"], "the notebook writes odd and even counts")
+	return true
+
+
+func _bj(ranks: Array) -> Array:
+	var out := []
+	for i in ranks.size():
+		out.append(Cards.make(ranks[i], i % 4))
+	return out
+
+
+func test_blackjack_totals() -> bool:
+	check_eq(Blackjack.total(_bj([13, 7])), 17, "K+7 is 17")
+	check_eq(Blackjack.total(_bj([14, 6])), 17, "A+6 is soft 17")
+	check(Blackjack.is_soft(_bj([14, 6])), "A+6 is soft")
+	check_eq(Blackjack.total(_bj([14, 6, 10])), 17, "A+6+10: the ace drops to 1")
+	check(not Blackjack.is_soft(_bj([14, 6, 10])), "and is no longer soft")
+	check_eq(Blackjack.total(_bj([14, 14, 9])), 21, "A+A+9 is 21")
+	check(Blackjack.is_natural(_bj([14, 12])), "A+Q is a natural")
+	check(not Blackjack.is_natural(_bj([7, 7, 7])), "7+7+7 is 21 but not a natural")
+	check(Blackjack.is_bust(_bj([10, 6, 9])), "25 busts")
+	check_eq(Blackjack.hand_text(_bj([14, 13])), "블랙잭", "natural name")
+	check_eq(Blackjack.hand_text(_bj([14, 5])), "소프트 16", "soft name")
+	check_eq(Blackjack.hand_text(_bj([10, 6, 9])), "25 버스트", "bust name")
+	# Stacked cards come out first, then the shuffled deck; peek shows the next one.
+	var game := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 1), 2)
+	game.stacked = [Cards.make(9, 0), Cards.make(3, 1)]
+	check_eq(game.peek_next(), Cards.make(9, 0), "peek shows the stacked card")
+	check_eq(game.draw(), Cards.make(9, 0), "draw takes it")
+	check_eq(game.draw(), Cards.make(3, 1), "then the next stacked card")
+	var seen := {}
+	for i in 52:
+		seen[game.peek_next()] = true
+		check_eq(game.draw(), game.deck[i], "after the stack the deck deals in order")
+	check_eq(seen.size(), 52, "a fresh deck has 52 different cards")
+	return true
+
+
+func test_blackjack_compare_and_costs() -> bool:
+	check_eq(Blackjack.compare(_bj([10, 9]), _bj([10, 8])), 1, "19 beats 18")
+	check_eq(Blackjack.compare(_bj([10, 8]), _bj([9, 9])), 0, "18 pushes 18")
+	check_eq(Blackjack.compare(_bj([10, 6, 9]), _bj([2, 3])), -1, "a bust loses to anything")
+	check_eq(Blackjack.compare(_bj([10, 6, 9]), _bj([10, 5, 9])), 0, "both bust is a push")
+	check_eq(Blackjack.compare(_bj([14, 13]), _bj([7, 7, 7])), 1, "a natural beats a three-card 21")
+	check_eq(Blackjack.compare(_bj([7, 7, 7]), _bj([14, 13])), -1, "and loses to one the other way")
+	check_eq(Blackjack.surrender_cost(3), 2, "surrendering 3 costs 2 (rounded up)")
+	check_eq(Blackjack.surrender_cost(6), 3, "surrendering a doubled 6 costs 3")
+	check_eq(Blackjack.plan_for_final(_bj([5, 6, 3])), OpponentAI.Plan.BLUFF, "doubling into 14 is a bluff")
+	check_eq(Blackjack.plan_for_final(_bj([5, 6, 9])), OpponentAI.Plan.STRONG, "doubling into 20 is strong")
+	check(Blackjack.strength(_bj([10, 10])) > Blackjack.strength(_bj([10, 6])), "20 is stronger than 16")
+	return true
+
+
+func test_blackjack_monster_reads() -> bool:
+	var game := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 3), 4)
+	check(is_equal_approx(game.stand_line(), 17.0), "the monster assumes players stop at 17")
+	for i in 6:
+		game.learn_showdown(_bj([10, 4]), false)
+	check(game.stand_line() < 16.0, "a player who stops on 14 gets read (%.1f)" % game.stand_line())
+	check_eq(game.read_kind("stand"), "read_stand", "and the monster says so")
+	# With the low stand line the monster stops on a lower total against a face-down card.
+	var guess := game.estimate_player([], 1, true)
+	check(guess < 16.0, "it expects a low total from a stopped hand (%.1f)" % guess)
+	check(not game.should_hit(_bj([10, 7]), guess), "the careful armor stands on 17")
+	check(game.should_hit(_bj([10, 4]), guess), "and hits 14")
+	# Bluffed doubles make it take doubles more often.
+	var fresh := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 5), 6)
+	var before := fresh.double_bluff_rate(0.5)
+	for i in 4:
+		fresh.learn_showdown(_bj([10, 3]), true)
+	check(fresh.double_bluff_rate(0.5) > before + 0.2, "bluffed doubles get remembered (%.2f > %.2f)" % [fresh.double_bluff_rate(0.5), before])
+	check_eq(fresh.read_kind("answer"), "read_double", "and it says it read them")
+	var takes_fresh := 0
+	var takes_read := 0
+	var calm := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 7), 8)
+	for i in 300:
+		calm.surrender_streak = 0
+		fresh.surrender_streak = 0
+		if calm.answer_double(_bj([10, 5]), 0.2):
+			takes_fresh += 1
+		if fresh.answer_double(_bj([10, 5]), 0.2):
+			takes_read += 1
+	check(takes_read > takes_fresh, "a read monster takes more doubles on 15 (%d vs %d)" % [takes_read, takes_fresh])
+	# A player who surrenders to doubles gets bluff-doubled more.
+	var timid := Blackjack.new(OpponentAI.new(OpponentAI.Personality.CERBERUS, "c", 9), 10)
+	var bold := Blackjack.new(OpponentAI.new(OpponentAI.Personality.CERBERUS, "c", 9), 10)
+	for i in 5:
+		timid.learn_answer(true)
+		bold.learn_answer(false)
+	check_eq(timid.read_kind("double"), "read_scared", "it notices a player who folds to doubles")
+	var bluffs_timid := 0
+	var bluffs_bold := 0
+	for i in 400:
+		if timid.wants_double(_bj([10, 4]), OpponentAI.Plan.BLUFF):
+			bluffs_timid += 1
+		if bold.wants_double(_bj([10, 4]), OpponentAI.Plan.BLUFF):
+			bluffs_bold += 1
+	check(bluffs_timid > bluffs_bold, "and bluff-doubles them more (%d vs %d)" % [bluffs_timid, bluffs_bold])
+	check(not timid.wants_double(_bj([10, 4, 2]), OpponentAI.Plan.STRONG), "doubling is only on the first two cards")
+	# The bold cerberus chases more than the careful armor.
+	var armor_hits := 0
+	var pup_hits := 0
+	var armor := Blackjack.new(OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 11), 12)
+	for i in 400:
+		if armor.should_hit(_bj([10, 7]), 19.5):
+			armor_hits += 1
+		if timid.should_hit(_bj([10, 7]), 19.5):
+			pup_hits += 1
+	check(pup_hits > armor_hits, "cerberus chases a 17 harder than the armor (%d vs %d)" % [pup_hits, armor_hits])
+	return true
+
+
+func test_blackjack_tells() -> bool:
+	var armor := OpponentAI.new(OpponentAI.Personality.ARMOR, "a", 13)
+	var pup := OpponentAI.new(OpponentAI.Personality.CERBERUS, "c", 14)
+	var helmet_bluff := 0
+	var helmet_strong := 0
+	var wag_strong := 0
+	var wag_bluff := 0
+	for i in 1000:
+		if armor.tell_for(OpponentAI.Plan.BLUFF) == "helmet":
+			helmet_bluff += 1
+		if armor.tell_for(OpponentAI.Plan.STRONG) == "helmet":
+			helmet_strong += 1
+		if pup.tell_for(OpponentAI.Plan.STRONG) == "wag":
+			wag_strong += 1
+		if pup.tell_for(OpponentAI.Plan.BLUFF) == "wag":
+			wag_bluff += 1
+	check(helmet_bluff > 600 and helmet_strong < 250, "the helmet hops on a bluff (%d vs %d)" % [helmet_bluff, helmet_strong])
+	check(wag_strong > 600 and wag_bluff < 250, "the tail wags on a strong hand (%d vs %d)" % [wag_strong, wag_bluff])
+	for kind in ["greet", "hit", "read_double", "read_scared", "read_stand"]:
+		check(armor.line_for(kind) != "" and pup.line_for(kind) != "", "both have a %s line" % kind)
+	return true
+
+
+func test_blackjack_floor_setup() -> bool:
+	var game: Node = root.get_node("Game")
+	check(game.GAME_SCENES.has("blackjack") and ResourceLoader.exists(game.GAME_SCENES["blackjack"]), "blackjack has a table scene")
+	var floor3: Dictionary = game.FLOORS[3]
+	check_eq(floor3["opponents"], ["armor", "cerberus"], "floor 3 has the armor and the cerberus")
+	for id in floor3["opponents"]:
+		check(game.opponents.has(id), "%s is a known opponent" % id)
+		check(game.COMPANION_SKILLS.has(id), "%s can join as a companion" % id)
+	check(game.LAST_BUILT_FLOOR >= 3, "floor 3 is built")
+	for id in ["goblin", "rat", "mimic", "imp"]:
+		var skill: Dictionary = game.companion_skill(id, "blackjack")
+		check_eq(skill["desc"], game.GAME_SKILLS["blackjack"][id]["desc"], "%s has a blackjack ability (%s)" % [id, skill["skill"]])
+		check(skill["desc"] != game.companion_skill(id, "holdem")["desc"], "%s's blackjack ability differs from poker" % id)
+		check_eq(skill["charges"], 1, "%s's ability works once per run" % id)
+	check_eq(game.companion_skill("rat", "")["skill"], game.COMPANION_SKILLS["rat"]["skill"], "other games keep the old abilities")
+	var notebook := TellNotebook.new()
+	notebook.record("armor", "helmet", OpponentAI.Plan.BLUFF)
+	check(notebook.summary("armor")[0].begins_with("투구 들썩 1번"), "the notebook writes the helmet habit")
+	return true
+
+
+# ---------------------------------------------------------------- floor 4: liar's dice
+
+func _ld(personality: int, seed_value: int) -> LiarsDice:
+	return LiarsDice.new(OpponentAI.new(personality, "m", seed_value), seed_value + 1)
+
+
+func test_liars_dice_rules() -> bool:
+	check_eq(LiarsDice.count([1, 5, 5, 2, 6], 5), 3, "ones are wild: two fives and a one make three")
+	check_eq(LiarsDice.count([2, 3, 4, 6, 6], 5), 0, "no fives, no wilds")
+	check_eq(LiarsDice.count([1, 1, 1, 1, 1], 2), 5, "all wild counts for every face")
+	var none := Vector2i.ZERO
+	check(LiarsDice.is_raise(Vector2i(1, 2), none), "any bid opens")
+	check(not LiarsDice.is_raise(Vector2i(2, 1), none), "nobody bids on ones")
+	check(not LiarsDice.is_raise(Vector2i(11, 3), none), "at most ten dice")
+	check(LiarsDice.is_raise(Vector2i(3, 5), Vector2i(3, 4)), "same count, higher face is a raise")
+	check(LiarsDice.is_raise(Vector2i(4, 2), Vector2i(3, 6)), "more dice is a raise, any face")
+	check(not LiarsDice.is_raise(Vector2i(3, 4), Vector2i(3, 4)), "the same bid is not a raise")
+	check(not LiarsDice.is_raise(Vector2i(3, 3), Vector2i(3, 4)), "same count, lower face is not")
+	check(not LiarsDice.can_raise(Vector2i(10, 6)), "ten sixes cannot be topped")
+	check(LiarsDice.can_raise(Vector2i(10, 5)), "ten fives can (ten sixes)")
+	check_eq(LiarsDice.min_quantity(5, Vector2i(3, 4)), 3, "a higher face keeps the count")
+	check_eq(LiarsDice.min_quantity(3, Vector2i(3, 4)), 4, "a lower face needs one more die")
+	check_eq(LiarsDice.min_quantity(3, Vector2i(10, 4)), 0, "no legal bid left for a lower face at ten")
+	check_eq(LiarsDice.raises(Vector2i(2, 5), 3).size(), 6, "after two fives: two sixes and five bids of three")
+	check_eq(LiarsDice.bid_text(Vector2i(4, 5)), "5가 4개", "bids read as face and count")
+	check_eq(LiarsDice.bid_text(Vector2i(2, 6)), "6이 2개", "six takes 이, the way 육 is read")
+	check_eq(LiarsDice.bid_text(Vector2i(3, 3)), "3이 3개", "three takes 이, the way 삼 is read")
+	check_eq(LiarsDice.bid_text(Vector2i(2, 4)), "4가 2개", "four takes 가, the way 사 is read")
+	check_eq(LiarsDice.best_face([1, 3, 3, 6, 2]), 3, "the face held most (wilds count everywhere)")
+	check_eq(LiarsDice.best_face([1, 2, 3, 4, 5]), 5, "ties go to the higher face")
+	var game := _ld(OpponentAI.Personality.ARACHNE, 21)
+	game.stacked = [[1, 2, 3, 4, 5]]
+	check_eq(game.roll(), [1, 2, 3, 4, 5], "a stacked roll comes out first")
+	check_eq(game.roll().size(), 5, "then five random dice")
+	return true
+
+
+func test_liars_dice_odds_and_plans() -> bool:
+	check(is_equal_approx(LiarsDice.chance_at_least(0, 5, 0.33), 1.0), "needing nothing is certain")
+	check(is_equal_approx(LiarsDice.chance_at_least(6, 5, 0.9), 0.0), "six hits from five dice never happen")
+	check(absf(LiarsDice.chance_at_least(1, 5, 1.0 / 3.0) - (1.0 - pow(2.0 / 3.0, 5))) < 0.0001, "at least one in five")
+	check(absf(LiarsDice.chance_at_least(5, 5, 0.5) - 0.03125) < 0.0001, "all five at even odds")
+	var own := [5, 5, 1, 2, 3]
+	check_eq(LiarsDice.plan_for(Vector2i(3, 5), own), OpponentAI.Plan.STRONG, "own dice cover the bid: strong")
+	check_eq(LiarsDice.plan_for(Vector2i(4, 5), own), OpponentAI.Plan.MEDIUM, "one hidden die needed: medium")
+	check_eq(LiarsDice.plan_for(Vector2i(5, 5), own), OpponentAI.Plan.BLUFF, "two hidden dice needed: bluff")
+	check_eq(LiarsDice.plan_for(Vector2i(1, 6), [2, 2, 3, 3, 4]), OpponentAI.Plan.BLUFF, "a face it holds none of: bluff")
+	return true
+
+
+func test_liars_dice_monster_reads() -> bool:
+	var own := [2, 3, 4, 6, 6]
+	# A player who names faces they hold gets believed on those faces.
+	var trusting := _ld(OpponentAI.Personality.ARACHNE, 31)
+	var wary := _ld(OpponentAI.Personality.ARACHNE, 32)
+	for i in 4:
+		trusting.learn_showdown([5, 5, 5, 2, 3], [Vector2i(2, 5)])
+		wary.learn_showdown([2, 2, 3, 3, 4], [Vector2i(2, 5)])
+	check(trusting.face_honesty() > 0.75 and wary.face_honesty() < 0.3, "it learns whether named faces are real (%.2f vs %.2f)" % [trusting.face_honesty(), wary.face_honesty()])
+	check(trusting.belief(5, [5]) > LiarsDice.BASE_P and wary.belief(5, [5]) < LiarsDice.BASE_P, "and believes the named face more or less")
+	check(is_equal_approx(trusting.belief(4, [5]), LiarsDice.BASE_P), "faces the player did not name stay at even odds")
+	check(trusting.chance_true(Vector2i(3, 5), own, [5]) > wary.chance_true(Vector2i(3, 5), own, [5]), "so the same bid looks truer from an honest player")
+	check(trusting.chance_true(Vector2i(2, 6), own, []) == 1.0, "its own dice can make a bid certain")
+	check_eq(trusting.read_kind("bid", Vector2i(3, 5), [5]), "read_honest", "it says it trusts an honest player")
+	# A player whose bids lean on dice they do not have gets doubted.
+	var fresh := _ld(OpponentAI.Personality.ARACHNE, 33)
+	var burned := _ld(OpponentAI.Personality.ARACHNE, 34)
+	for i in 4:
+		burned.learn_showdown([2, 3, 4, 6, 6], [Vector2i(3, 5), Vector2i(4, 5)])
+	check(burned.inflate_rate() > fresh.inflate_rate(), "inflated bids are remembered (%.2f vs %.2f)" % [burned.inflate_rate(), fresh.inflate_rate()])
+	var doubts_fresh := 0
+	var doubts_burned := 0
+	for face in range(2, 7):
+		for q in range(2, 6):
+			var b := Vector2i(q, face)
+			if fresh.should_doubt(b, own, [face]):
+				doubts_fresh += 1
+			if burned.should_doubt(b, own, [face]):
+				doubts_burned += 1
+	check(doubts_burned > doubts_fresh, "and doubted more (%d vs %d of 20 bids)" % [doubts_burned, doubts_fresh])
+	check_eq(burned.read_kind("doubt"), "read_liar", "it says why it doubts")
+	check(burned.should_doubt(Vector2i(10, 6), own, []), "nothing tops ten sixes, so it must doubt")
+	check(not fresh.should_doubt(Vector2i.ZERO, own, []), "nothing to doubt before a bid")
+	# A player who never says "lie!" gets bluffed.
+	var timid := _ld(OpponentAI.Personality.ARACHNE, 35)
+	var bold := _ld(OpponentAI.Personality.ARACHNE, 36)
+	for i in 8:
+		timid.note_player_turn(false)
+		bold.note_player_turn(i % 2 == 0)
+	var bluffs_timid := 0
+	var bluffs_bold := 0
+	for i in 400:
+		if timid.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			bluffs_timid += 1
+		if bold.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			bluffs_bold += 1
+	check(bluffs_timid > bluffs_bold + 40, "it bluffs a player who never doubts (%d vs %d)" % [bluffs_timid, bluffs_bold])
+	check_eq(timid.read_kind("bluff"), "read_timid", "and says so")
+	check_eq(bold.read_kind("bluff"), "", "but not to a player who doubts")
+	# Styles: the gargoyle bluffs and pushes more than the careful arachne.
+	var spider := _ld(OpponentAI.Personality.ARACHNE, 37)
+	var stone := _ld(OpponentAI.Personality.GARGOYLE, 38)
+	var spider_bluffs := 0
+	var stone_bluffs := 0
+	for i in 400:
+		if spider.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			spider_bluffs += 1
+		if stone.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			stone_bluffs += 1
+	check(stone_bluffs > spider_bluffs + 40, "the gargoyle bluffs more than the arachne (%d vs %d)" % [stone_bluffs, spider_bluffs])
+	var honest := spider.choose_bid(Vector2i.ZERO, [6, 6, 1, 2, 3], [])
+	if not honest["bluff"]:
+		check_eq(honest["bid"].y, 6, "an honest opening names its best face")
+	# Tilt makes it bluff more.
+	var calm := _ld(OpponentAI.Personality.ARACHNE, 39)
+	var hot := _ld(OpponentAI.Personality.ARACHNE, 40)
+	hot.ai.add_tilt(2)
+	var calm_bluffs := 0
+	var hot_bluffs := 0
+	for i in 400:
+		if calm.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			calm_bluffs += 1
+		if hot.choose_bid(Vector2i(2, 4), own, [])["bluff"]:
+			hot_bluffs += 1
+	check(hot_bluffs > calm_bluffs, "a tilted monster bluffs more (%d vs %d)" % [hot_bluffs, calm_bluffs])
+	return true
+
+
+func test_liars_dice_bids_are_legal() -> bool:
+	for personality in [OpponentAI.Personality.ARACHNE, OpponentAI.Personality.GARGOYLE]:
+		var game := _ld(personality, 41 + personality)
+		var bad := 0
+		var rounds := 0
+		for r in 200:
+			var own := game.roll()
+			var prev := Vector2i.ZERO
+			for turn in 30:
+				if not LiarsDice.can_raise(prev):
+					break
+				var pick := game.choose_bid(prev, own, [])
+				var b: Vector2i = pick["bid"]
+				if not LiarsDice.is_raise(b, prev) or pick["plan"] != LiarsDice.plan_for(b, own):
+					bad += 1
+				prev = b
+			rounds += 1
+		check_eq(bad, 0, "every monster bid is a legal raise with the right plan (%d rounds)" % rounds)
+	return true
+
+
+func test_liars_dice_tells() -> bool:
+	var spider := OpponentAI.new(OpponentAI.Personality.ARACHNE, "a", 51)
+	var stone := OpponentAI.new(OpponentAI.Personality.GARGOYLE, "g", 52)
+	var glasses_strong := 0
+	var glasses_bluff := 0
+	var wings_bluff := 0
+	var wings_strong := 0
+	for i in 1000:
+		if spider.tell_for(OpponentAI.Plan.STRONG) == "glasses":
+			glasses_strong += 1
+		if spider.tell_for(OpponentAI.Plan.BLUFF) == "glasses":
+			glasses_bluff += 1
+		if stone.tell_for(OpponentAI.Plan.BLUFF) == "wings":
+			wings_bluff += 1
+		if stone.tell_for(OpponentAI.Plan.STRONG) == "wings":
+			wings_strong += 1
+	check(glasses_strong > 600 and glasses_bluff < 250, "the glasses go up on a backed bid (%d vs %d)" % [glasses_strong, glasses_bluff])
+	check(wings_bluff > 600 and wings_strong < 250, "the wings flutter on a bluff (%d vs %d)" % [wings_bluff, wings_strong])
+	check(spider.profile()["label"] == "신중파" and stone.profile()["label"] == "허세꾼", "a careful one and a bluffer")
+	for kind in ["greet", "raise", "call", "win", "lose", "tilt", "read_liar", "read_honest", "read_timid"]:
+		check(spider.line_for(kind) != "" and stone.line_for(kind) != "", "both have a %s line" % kind)
+	return true
+
+
+func test_liars_dice_floor_setup() -> bool:
+	var game: Node = root.get_node("Game")
+	check(game.GAME_SCENES.has("liar") and ResourceLoader.exists(game.GAME_SCENES["liar"]), "liar's dice has a table scene")
+	check_eq(game.FLOOR_GAMES[4], "liar", "floor 4 plays liar's dice")
+	var floor4: Dictionary = game.FLOORS[4]
+	check_eq(floor4["opponents"], ["arachne", "gargoyle"], "floor 4 has the arachne and the gargoyle")
+	check_eq(floor4["area"], "금서 서고", "floor 4 is the forbidden archive")
+	check(game.LAST_BUILT_FLOOR >= 4, "floor 4 is built")
+	for id in floor4["opponents"]:
+		check(game.opponents.has(id), "%s is a known opponent" % id)
+		check(game.COMPANION_SKILLS.has(id), "%s can join as a companion" % id)
+		check(ResourceLoader.exists("res://assets/models/%s.glb" % game.opponents[id]["art"]), "%s has its Tripo 3D model" % id)
+		check(ResourceLoader.exists("res://assets/table/%s_idle.png" % game.opponents[id]["art"]), "%s has table portraits" % id)
+		check(ResourceLoader.exists("res://assets/sprites/%s_0.png" % game.opponents[id]["art"]), "%s has a floor sprite" % id)
+	for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus", "arachne", "gargoyle"]:
+		var skill: Dictionary = game.companion_skill(id, "liar")
+		check(skill["skill"] != "" and skill["desc"] != "", "%s has a liar's dice ability (%s)" % [id, skill["skill"]])
+		check_eq(skill["charges"], 1, "%s's ability works once per run" % id)
+	for id in ["goblin", "rat", "mimic", "imp", "armor", "cerberus"]:
+		check(game.companion_skill(id, "liar")["desc"] != game.companion_skill(id, "blackjack")["desc"], "%s's dice ability differs from blackjack" % id)
+	for face in range(1, 7):
+		check(ResourceLoader.exists("res://assets/table/dice/die_%d.png" % face), "die face %d is drawn" % face)
+	for art in ["arachne", "gargoyle"]:
+		var body := PlaceholderMonsters.build(art)
+		var parts: Dictionary = body.get_meta("parts")
+		check(not (body.get_meta("paint") as Array).is_empty(), "%s's stand-in can blush when tilted" % art)
+		for key in ({"arachne": ["glasses", "arm_r"], "gargoyle": ["wing_l", "wing_r"]}[art] as Array):
+			check(parts.has(key), "%s's habit part %s exists" % [art, key])
+		body.free()
+	var notebook := TellNotebook.new()
+	notebook.record("arachne", "glasses", OpponentAI.Plan.STRONG)
+	notebook.record("gargoyle", "wings", OpponentAI.Plan.BLUFF)
+	check(notebook.summary("arachne")[0].begins_with("안경 올리기 1번"), "the notebook writes the glasses habit")
+	check(notebook.summary("gargoyle")[0].begins_with("날개 파닥 1번"), "the notebook writes the wings habit")
+	return true
+
+
+## The floor-3 companions now have hold'em and odd-even abilities too, not just blackjack.
+func test_armor_and_cerberus_everywhere() -> bool:
+	var game: Node = root.get_node("Game")
+	for id in ["armor", "cerberus"]:
+		var seen := {}
+		for g in ["holdem", "oddeven", "blackjack", "liar"]:
+			var skill: Dictionary = game.companion_skill(id, g)
+			check(game.GAME_SKILLS[g].has(id), "%s has its own %s ability" % [id, g])
+			seen[skill["desc"]] = true
+		check_eq(seen.size(), 4, "%s does something different in each game" % id)
+	return true
+
+
+## Floor 5 (rest floor) tests live in their own file to keep this one readable.
+func test_rest_floor() -> bool:
+	return preload("res://tests/rest_tests.gd").new().run(self, root.get_node("Game"))
+
+
+## The opening's script: 4-6 scenes, one or two short lines and a picture each.
+func test_opening_story_script() -> bool:
+	var count := OpeningStory.scene_count()
+	check(count >= 4 and count <= 6, "the opening has 4-6 scenes (%d)" % count)
+	var images := {}
+	for i in count:
+		var scene: Dictionary = OpeningStory.SCENES[i]
+		var lines: Array = scene["lines"]
+		check(lines.size() >= 1 and lines.size() <= 2, "scene %d has one or two lines" % (i + 1))
+		for line: String in lines:
+			check(line.length() > 0 and line.length() <= 30, "scene %d's line stays short: %s" % [i + 1, line])
+		check(ResourceLoader.exists(scene["image"]), "scene %d has a picture" % (i + 1))
+		var texture: Texture2D = load(scene["image"])
+		check(texture != null and texture.get_width() == 320 and texture.get_height() == 180, "scene %d's picture is 320x180" % (i + 1))
+		check(not images.has(scene["image"]), "scene %d has its own picture" % (i + 1))
+		images[scene["image"]] = true
+		check_eq(OpeningStory.scene_text(i), "\n".join(lines), "scene %d text joins its lines" % (i + 1))
+	var text: String = OpeningStory.scene_text(0)
+	check_eq(OpeningStory.visible_count(text, 0.0), 0, "the typewriter starts empty")
+	var part := OpeningStory.visible_count(text, 0.5)
+	check(part > 0 and part < text.length(), "the typewriter is partway after half a second (%d)" % part)
+	check_eq(OpeningStory.visible_count(text, 99.0), text.length(), "the typewriter ends at the full text")
+	check_eq(OpeningStory.visible_count(text, -1.0), 0, "a negative time shows nothing")
+	check(OpeningStory.should_play(false), "a new save plays the opening")
+	check(not OpeningStory.should_play(true), "a save that has seen it skips the opening")
+	return true
+
+
+func _opening_scene() -> Control:
+	var scene: Control = load("res://scenes/opening.tscn").instantiate()
+	scene.exit_on_finish = false
+	scene.transition_time = 0.0
+	scene._ready()  # not in the tree: this script runs inside _initialize, so no automatic _ready yet
+	return scene
+
+
+func _key_event(keycode: Key) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = keycode
+	event.pressed = true
+	return event
+
+
+## Stepping through the scene node: first press completes the line, the next moves on, the last
+## ends the story; skip and Esc end it from anywhere.
+func test_opening_story_scene_flow() -> bool:
+	var scene := _opening_scene()
+	var ended := []
+	scene.finished.connect(func(skipped: bool) -> void: ended.append(skipped))
+	check_eq(scene.index, 0, "starts on scene 1")
+	check(scene.typing, "the first line starts typing")
+	check_eq(scene._label.visible_characters, 0, "nothing is shown at first")
+	scene._process(0.4)
+	var shown: int = scene._label.visible_characters
+	check(shown > 0 and shown < scene.current_text().length(), "the typewriter is partway (%d)" % shown)
+	check(scene._skip_button.visible, "the skip control is visible")
+	scene.advance()
+	check(not scene.typing and scene._label.visible_characters == -1, "first press completes the line")
+	check_eq(scene.index, 0, "the first press does not change scenes")
+	for i in range(1, OpeningStory.scene_count()):
+		scene.advance()
+		check_eq(scene.index, i, "press moves to scene %d" % (i + 1))
+		check_eq(scene.current_text(), OpeningStory.scene_text(i), "scene %d shows its own text" % (i + 1))
+		check(scene.typing and scene._label.visible_characters == 0, "scene %d starts typing from empty" % (i + 1))
+		scene.advance()
+		check(not scene.typing, "scene %d completes on the next press" % (i + 1))
+	check(not scene.done, "the story is not over until the last scene is dismissed")
+	scene.advance()
+	check(scene.done and not scene.skipped, "dismissing the last scene ends the story")
+	check_eq(ended, [false], "finished is emitted once, not as a skip")
+	scene.advance()
+	scene.skip()
+	check_eq(ended.size(), 1, "nothing happens after the end")
+	scene.free()
+
+	# Skip button and Esc end it from the middle; Space / Enter / click all advance.
+	scene = _opening_scene()
+	ended.clear()
+	scene.finished.connect(func(skipped: bool) -> void: ended.append(skipped))
+	scene._unhandled_input(_key_event(KEY_SPACE))
+	scene._unhandled_input(_key_event(KEY_ENTER))
+	check_eq(scene.index, 1, "Space then Enter: finish the line, move on")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	scene._unhandled_input(click)
+	scene._unhandled_input(click)
+	check_eq(scene.index, 2, "two clicks: finish the line, move on")
+	var echo := _key_event(KEY_SPACE)
+	echo.echo = true
+	scene._unhandled_input(echo)
+	check(scene.typing, "a held key's repeats do not skip lines")
+	scene._unhandled_input(_key_event(KEY_ESCAPE))
+	check(scene.done and scene.skipped, "Esc skips the rest of the story")
+	check_eq(ended, [true], "finished reports the skip")
+	scene.free()
+
+	scene = _opening_scene()
+	scene._skip_button.pressed.emit()
+	check(scene.done and scene.skipped, "the skip button skips the story")
+	scene.free()
+	return true
+
+
+## story_seen starts false, survives a save and load, and is what decides whether START plays it.
+func test_opening_story_seen_flag() -> bool:
+	var game: Node = root.get_node("Game")
+	var saved := [game.story_seen, game.persist, game.meta_path]
+	check(not game.story_seen, "a fresh game has not seen the story")
+	game.persist = true
+	game.meta_path = "user://test_opening_meta.cfg"
+	game.story_seen = true
+	game.save_meta()
+	game.story_seen = false
+	game.load_meta()
+	check(game.story_seen, "story_seen is saved and loaded")
+	game.story_seen = false
+	game.save_meta()
+	game.story_seen = true
+	game.load_meta()
+	check(not game.story_seen, "an unseen story stays unseen after loading")
+	DirAccess.remove_absolute(game.meta_path)
+	game.story_seen = saved[0]
+	game.persist = saved[1]
+	game.meta_path = saved[2]
 	return true
