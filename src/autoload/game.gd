@@ -15,19 +15,49 @@ const GAME_NAMES := {"holdem": "텍사스 홀덤", "oddeven": "홀짝", "blackja
 ## The game each floor plays, floors 1-9 (5 is the rest floor). Floor 10 is a poker boss.
 const FLOOR_GAMES := {1: "holdem", 2: "oddeven", 3: "blackjack", 4: "liar", 5: "rest",
 	6: "holdem", 7: "oddeven", 8: "blackjack", 9: "liar", 10: "holdem"}
-const START_CHIPS := 30
+## v1.1 (20f_structure.md §5-1): 60 = 15 big blinds on floor 1, so one lost all-in is not the end.
+const START_CHIPS := 60
 const FADE_TIME := 0.35
-const MUSIC := {
-	"floor": preload("res://assets/music/floor_theme.ogg"),
-	"table": preload("res://assets/music/table_base.ogg"),
-	"tension": preload("res://assets/music/table_tension.ogg"),
+## Music by name (HANDOFF.md "음악"). Each track: its file in assets/music/, the old track
+## used when that file is missing, and whether it loops. Replacing a file with the same name
+## needs no code change. The new set is -16 LUFS, 2-4 dB louder than the old one, so the
+## levels below follow the composer's README (map -13.5, table -11).
+const MUSIC_DIR := "res://assets/music/"
+const MUSIC_TRACKS := {
+	"lobby": {"file": "title_lobby.ogg", "fallback": "floor_theme.ogg", "loop": true},
+	"opening": {"file": "opening_story.ogg", "fallback": "floor_theme.ogg", "loop": false},
+	"floor1": {"file": "floor1_dungeon.ogg", "fallback": "table_base.ogg", "loop": true},
+	"floor2": {"file": "floor2_oddeven.ogg", "fallback": "table_base.ogg", "loop": true},
+	"floor3": {"file": "floor3_blackjack.ogg", "fallback": "table_base.ogg", "loop": true},
+	"floor4": {"file": "floor4_liarsdice.ogg", "fallback": "table_base.ogg", "loop": true},
+	"floor5": {"file": "floor5_rest.ogg", "fallback": "floor_theme.ogg", "loop": true},
+	"tension": {"file": "tension_layer.ogg", "fallback": "table_tension.ogg", "loop": true},
+	"victory": {"file": "victory_sting.ogg", "fallback": "", "loop": false},
+	"defeat": {"file": "defeat_sting.ogg", "fallback": "", "loop": false},
 }
-const MUSIC_DB := {"floor": -11.0, "table": -9.0}
+## Volume per place: the floor map sits 2.5 dB under the table ("outside the door").
+const MUSIC_DB := {"lobby": -13.5, "opening": -12.0, "map": -13.5, "table": -11.0, "rest": -12.0, "sting": -10.0}
+## Floors 1-4 tables: the tension layer rides on the table track this much lower (>= 3 dB).
+const TENSION_OVERLAY_DB := -4.0
+const TENSION_FADE_IN := 0.8
+const TENSION_FADE_OUT := 1.5
+## Floor 5: the tension track replaces the rest track with this crossfade.
+const TENSION_SWAP_FADE := 1.0
+## The game's music track for a floor: floors 6+ repeat 1-4 by game, the rest floor has its own.
+const GAME_MUSIC := {"holdem": "floor1", "oddeven": "floor2", "blackjack": "floor3", "liar": "floor4", "rest": "floor5"}
 const SILENT_DB := -60.0
 const META_PATH := "user://meta.cfg"
 const OPENING_SCENE := "res://scenes/opening.tscn"
 const TITLE_SCENE := "res://scenes/title.tscn"
-const REVIVE_CHIPS := 10
+## "Tough soul" brings the player back with this many base stakes u of the current floor (5u).
+const REVIVE_STAKES := 5
+## Boss rooms (entry-fee floors) play at 1.5x the base stake of their floor (approved v1.1 option).
+const BOSS_FLOORS := [10, 15, 19, 20]
+const BOSS_STAKE_SCALE := 1.5
+## The castle's height as the goal banner names it (20f_structure.md v1.1).
+const TOP_FLOOR := 20
+## Infamy for the first hand of a run won by reading a monster's habit right.
+const FIRST_READ_INFAMY := 2
 
 ## What a beaten monster does once it joins you. Every skill is one use for the whole run:
 ## spend it in a pinch, or save it for a boss.
@@ -77,7 +107,7 @@ const UPGRADES := {
 	"bounty": {"name": "현상금 사냥꾼", "desc": "몬스터 현상금 +50%", "costs": [8, 16]},
 	"rumor": {"name": "소문 관리", "desc": "허세꾼 평판이 25%로 시작해서 블러프가 잘 통한다", "costs": [10]},
 	"hands": {"name": "손버릇", "desc": "동료 능력을 한 번씩 더 쓸 수 있다", "costs": [20]},
-	"soul": {"name": "질긴 영혼", "desc": "한 판에 한 번, 칩이 바닥나도 칩 10개로 버틴다", "costs": [25]},
+	"soul": {"name": "질긴 영혼", "desc": "한 판에 한 번, 칩이 바닥나도 그 층 기본 판돈 5배(1층 20칩)로 버틴다", "costs": [25]},
 }
 const UPGRADE_ORDER := ["purse", "bounty", "rumor", "hands", "soul"]
 
@@ -186,6 +216,10 @@ var companions: Array[String] = []
 var companion_charges := {}
 var floor_start_chips := START_CHIPS
 var revive_used := false
+## The first right read of this run already paid its infamy bonus.
+var first_read_done := false
+## Hands played against each monster in this run (floor-1 habits start out unmistakable).
+var hands_vs := {}
 
 # Meta progress, saved to META_PATH and kept between runs.
 var infamy := 0
@@ -209,16 +243,24 @@ var last_message := ""
 ## Knowledge the player keeps even after losing a run (roguelike meta-progress).
 var notebook := TellNotebook.new()
 var tutorial_done := {}
+## One-line table tips already shown (saved, so each tip appears once per save).
+var tips_seen := {}
+## The altar was pointed out after a first read (saved, shown once per save).
+var altar_hint_seen := false
 var hands_played := {}
 
 var music_on := true
 var _music_players := {}
 var _music_fades := {}
 var _current_music := ""
-var _tension := 0.0
+var _current_track := ""
+var _tension_on := false
+## Which file each track really got (for the music check): "" = none at all.
+var music_loaded := {}
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
 var _switching := false
+var _hush_tween: Tween
 
 
 func _ready() -> void:
@@ -227,6 +269,8 @@ func _ready() -> void:
 	floor_start_chips = soul_chips
 	_setup_input()
 	_setup_music()
+	if "--music-check" in OS.get_cmdline_user_args():
+		_music_check_and_quit.call_deferred()
 	_fade_layer = CanvasLayer.new()
 	_fade_layer.layer = 100
 	add_child(_fade_layer)
@@ -263,6 +307,40 @@ func record_bluff(caught: bool) -> void:
 
 func count_hand(game_id: String) -> void:
 	hands_played[game_id] = int(hands_played.get(game_id, 0)) + 1
+	if current_opponent_id != "":
+		hands_vs[current_opponent_id] = int(hands_vs.get(current_opponent_id, 0)) + 1
+
+
+## A hand won by reading the monster's habit right. The first one of a run pays
+## FIRST_READ_INFAMY at once; returns the infamy paid (0 after the first).
+func reward_first_read() -> int:
+	if first_read_done:
+		return 0
+	first_read_done = true
+	add_infamy(FIRST_READ_INFAMY)
+	return FIRST_READ_INFAMY
+
+
+## True once per save: the first time a read pays, point the player at the altar.
+func take_altar_hint() -> bool:
+	if altar_hint_seen:
+		return false
+	altar_hint_seen = true
+	save_meta()
+	return true
+
+
+## True the first time a tip id is asked for (then remembered in the save).
+func take_tip(id: String) -> bool:
+	if tips_seen.get(id, false):
+		return false
+	tips_seen[id] = true
+	return true
+
+
+## The very first hold'em hand of a save deals a set deck (first10min.md ②).
+func first_hand_scripted() -> bool:
+	return int(hands_played.get("holdem", 0)) == 0 and floor_number == 1
 
 
 func mark_defeated(id: String) -> void:
@@ -314,7 +392,9 @@ func companion_skill(id: String, game_id: String = "") -> Dictionary:
 
 ## Blackjack and liar's dice ante for this floor (each side puts this in before the cards).
 func ante() -> int:
-	return int(floor_data().get("ante", floor_number))
+	if FLOORS.has(floor_number) and floor_data().has("ante"):
+		return int(floor_data()["ante"])
+	return base_stake()
 
 
 func floor_game(floor_index: int = -1) -> String:
@@ -323,11 +403,49 @@ func floor_game(floor_index: int = -1) -> String:
 
 ## Odd-even bet range for this floor: [min, max].
 func bets() -> Array:
-	return floor_data().get("bets", [floor_number, floor_number * 5])
+	var f := floor_number
+	if FLOORS.has(f) and floor_data().has("bets"):
+		return floor_data()["bets"]
+	return [base_stake(f), _boss_scaled(f, 5 * f)]
 
 
 func blinds() -> Array:
-	return floor_data().get("blinds", [floor_number, floor_number * 2])
+	var f := floor_number
+	if FLOORS.has(f) and floor_data().has("blinds"):
+		return floor_data()["blinds"]
+	var u := base_stake(f)
+	return [ceili(u / 2.0), u]
+
+
+## Base stake u(f) (first10min.md §3-2): hold'em big blind = odd-even minimum bet =
+## blackjack / liar's dice ante. Floors 1-4 keep their PR #7 table values; from floor 6 on
+## u = 2n, and boss rooms (10, 15, 19, 20) play at 1.5u (rounded up).
+func base_stake(floor_index: int = -1) -> int:
+	var f := floor_number if floor_index < 0 else floor_index
+	if FLOORS.has(f):
+		var data: Dictionary = FLOORS[f]
+		if data.has("ante"):
+			return int(data["ante"])
+		if data.has("bets") and FLOOR_GAMES.get(f, "") == "oddeven":
+			return int(data["bets"][0])
+		if data.has("blinds") and FLOOR_GAMES.get(f, "") == "holdem":
+			return int(data["blinds"][1])
+		if data.get("rest", false):
+			# The rest floor has no tables; it borrows the floor below.
+			return base_stake(f - 1)
+	return _boss_scaled(f, 2 * f)
+
+
+func is_boss_floor(floor_index: int = -1) -> bool:
+	return BOSS_FLOORS.has(floor_number if floor_index < 0 else floor_index)
+
+
+func _boss_scaled(f: int, value: int) -> int:
+	return ceili(value * BOSS_STAKE_SCALE) if BOSS_FLOORS.has(f) else value
+
+
+func revive_chips() -> int:
+	return REVIVE_STAKES * base_stake()
 
 
 func start_chips() -> int:
@@ -339,7 +457,7 @@ func try_revive() -> bool:
 	if revive_used or upgrade_level("soul") == 0:
 		return false
 	revive_used = true
-	soul_chips = REVIVE_CHIPS
+	soul_chips = revive_chips()
 	return true
 
 
@@ -397,6 +515,8 @@ func save_meta() -> void:
 	config.set_value("meta", "tutorial_done", tutorial_done)
 	config.set_value("meta", "hands_played", hands_played)
 	config.set_value("meta", "story_seen", story_seen)
+	config.set_value("meta", "tips_seen", tips_seen)
+	config.set_value("meta", "altar_hint_seen", altar_hint_seen)
 	config.save(meta_path)
 
 
@@ -415,6 +535,8 @@ func load_meta() -> void:
 	tutorial_done = config.get_value("meta", "tutorial_done", {})
 	hands_played = config.get_value("meta", "hands_played", {})
 	story_seen = config.get_value("meta", "story_seen", false)
+	tips_seen = config.get_value("meta", "tips_seen", {})
+	altar_hint_seen = config.get_value("meta", "altar_hint_seen", false)
 
 
 func floor_data() -> Dictionary:
@@ -496,6 +618,8 @@ func game_over() -> void:
 	runs += 1
 	run_infamy = 0
 	revive_used = false
+	first_read_done = false
+	hands_vs.clear()
 	companion_charges.clear()
 	soul_chips = start_chips()
 	floor_start_chips = soul_chips
@@ -517,6 +641,13 @@ func _switch_to(path: String) -> void:
 	_switching = true
 	if path == FLOOR_SCENE:
 		path = floor_scene()
+	if _fade_rect == null or not is_inside_tree():
+		# Called before the autoload is ready (unit tests run game_over() at load): switch
+		# without the fade, or not at all when there is no tree yet.
+		if is_inside_tree():
+			get_tree().change_scene_to_file(path)
+		_switching = false
+		return
 	var tween := create_tween()
 	tween.tween_property(_fade_rect, "color:a", 1.0, FADE_TIME)
 	await tween.finished
@@ -535,47 +666,156 @@ func _setup_music() -> void:
 	AudioServer.add_bus()
 	var bus := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(bus, "Music")
-	for key in MUSIC:
-		var stream: AudioStreamOggVorbis = MUSIC[key]
-		stream.loop = true
+	# Stings get their own bus so the music duck under them doesn't duck them too.
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(AudioServer.bus_count - 1, "Sting")
+	for key in MUSIC_TRACKS:
+		var stream := _load_track(key)
+		if stream == null:
+			continue
 		var player := AudioStreamPlayer.new()
 		player.stream = stream
-		player.bus = "Music"
+		player.bus = "Sting" if key in ["victory", "defeat"] else "Music"
 		player.volume_db = SILENT_DB
 		add_child(player)
 		_music_players[key] = player
 
 
-## "floor" or "table". Cross-fades from whatever is playing; the table also starts its
-## tension layer in sync (silent until set_tension raises it).
-func play_music(key: String) -> void:
-	if key == _current_music:
+## Exported-build smoke (`SoulStakes.exe -- --music-check`): prints which file every track
+## got and quits, exit code 1 when a track fell back to an old file or is missing.
+func _music_check_and_quit() -> void:
+	var good := 0
+	for key in MUSIC_TRACKS:
+		var want: String = MUSIC_TRACKS[key]["file"]
+		var got: String = music_loaded.get(key, "")
+		var player: AudioStreamPlayer = _music_players.get(key)
+		var ok := got == want and player != null and player.stream.get_length() > 1.0
+		if ok:
+			good += 1
+		print("MUSIC %s: %s -> %s (%.1f s)" % ["ok" if ok else "FAIL", key, got if got != "" else "missing", player.stream.get_length() if player else 0.0])
+	print("MUSIC check: %d/%d tracks loaded" % [good, MUSIC_TRACKS.size()])
+	get_tree().quit(0 if good == MUSIC_TRACKS.size() else 1)
+
+
+## The track's file, or the old file when it is missing (null when neither is there).
+func _load_track(key: String) -> AudioStream:
+	var info: Dictionary = MUSIC_TRACKS[key]
+	music_loaded[key] = ""
+	for file in [info["file"], info["fallback"]]:
+		if file == "" or not ResourceLoader.exists(MUSIC_DIR + file):
+			continue
+		var stream := load(MUSIC_DIR + file) as AudioStream
+		if stream == null:
+			continue
+		if stream is AudioStreamOggVorbis:
+			(stream as AudioStreamOggVorbis).loop = bool(info["loop"])
+		music_loaded[key] = file
+		return stream
+	return null
+
+
+## The track and level for a place: "lobby", "opening", "floor" (this floor's map) or
+## "table" (this floor's table / rest games).
+func _music_for(place: String) -> Array:
+	if place in ["lobby", "opening"]:
+		return [place, MUSIC_DB[place]]
+	var track: String = GAME_MUSIC.get(FLOOR_GAMES.get(floor_number, "holdem"), "floor1")
+	if track == "floor5":
+		return [track, MUSIC_DB["rest"]]
+	return [track, MUSIC_DB["map"] if place == "floor" else MUSIC_DB["table"]]
+
+
+## "lobby", "opening", "floor" or "table". Cross-fades from whatever is playing; the same
+## track (a floor's map and its table) just changes level. The tension layer goes quiet.
+func play_music(place: String) -> void:
+	var pick := _music_for(place)
+	var track: String = pick[0]
+	if place == _current_music and track == _current_track:
 		return
-	_current_music = key
+	_current_music = place
+	_tension_on = false
 	for other in _music_players:
+		if other in ["victory", "defeat"]:
+			continue
 		var player: AudioStreamPlayer = _music_players[other]
-		var wanted: bool = other == key or (key == "table" and other == "tension")
-		if wanted:
+		if other == track:
 			if not player.playing:
 				player.play()
-			var target: float = MUSIC_DB.get(other, SILENT_DB) if other != "tension" else _tension_db()
-			_fade(other, target, 1.2, false)
+			_fade(other, float(pick[1]), 1.2, false)
 		elif player.playing:
 			_fade(other, SILENT_DB, 0.9, true)
-	if key == "table":
-		var base: AudioStreamPlayer = _music_players["table"]
-		var tension: AudioStreamPlayer = _music_players["tension"]
-		tension.play(base.get_playback_position())
+	_current_track = track
 
 
-## 0 calm .. 1 everything on the line. Smoothly raises the heartbeat/strings layer.
-func set_tension(value: float) -> void:
-	value = clampf(value, 0.0, 1.0)
-	if is_equal_approx(value, _tension):
+## On when the monster is under 25% of its chips (fear band "terrified").
+## Floors 1-4: the tension layer rides on the table track, TENSION_OVERLAY_DB under it, started
+## at the same position (same 96 BPM grid). Floor 5: it crossfades in place of the rest track.
+func set_tension_layer(on: bool) -> void:
+	if on == _tension_on or _current_music != "table" or not _music_players.has("tension"):
 		return
-	_tension = value
-	if _current_music == "table":
-		_fade("tension", _tension_db(), 0.8, false)
+	_tension_on = on
+	var tension: AudioStreamPlayer = _music_players["tension"]
+	var base: AudioStreamPlayer = _music_players.get(_current_track)
+	var table_db := float(_music_for("table")[1])
+	if _current_track == "floor5":
+		if on:
+			tension.play(0.0)
+			_fade("tension", table_db, TENSION_SWAP_FADE, false)
+			if base:
+				_fade(_current_track, SILENT_DB, TENSION_SWAP_FADE, false)
+		else:
+			_fade("tension", SILENT_DB, TENSION_SWAP_FADE, true)
+			if base:
+				_fade(_current_track, table_db, TENSION_SWAP_FADE, false)
+		return
+	if on:
+		if not tension.playing:
+			tension.play(base.get_playback_position() if base and base.playing else 0.0)
+		_fade("tension", table_db + TENSION_OVERLAY_DB, TENSION_FADE_IN, false)
+	else:
+		_fade("tension", SILENT_DB, TENSION_FADE_OUT, true)
+
+
+func tension_layer_on() -> bool:
+	return _tension_on
+
+
+## Win / lose sting: the music bus ducks to -12 dB for the sting, then comes back over 1.5 s.
+func play_sting(won: bool) -> void:
+	var key := "victory" if won else "defeat"
+	var player: AudioStreamPlayer = _music_players.get(key)
+	if player == null:
+		return
+	player.volume_db = MUSIC_DB["sting"]
+	player.play()
+	var bus := AudioServer.get_bus_index("Music")
+	if _hush_tween and _hush_tween.is_valid():
+		_hush_tween.kill()
+	var set_db := func(db: float) -> void: AudioServer.set_bus_volume_db(bus, db)
+	_hush_tween = create_tween()
+	_hush_tween.tween_method(set_db, AudioServer.get_bus_volume_db(bus), -12.0, 0.3)
+	_hush_tween.tween_interval(maxf(player.stream.get_length() - 1.0, 0.5))
+	_hush_tween.tween_method(set_db, -12.0, 0.0, 1.5)
+
+
+## The all-in hush: the whole music bus dips for `seconds`, then comes back.
+func hush_music(seconds: float) -> void:
+	var bus := AudioServer.get_bus_index("Music")
+	if bus < 0:
+		return
+	if _hush_tween and _hush_tween.is_valid():
+		_hush_tween.kill()
+	var set_db := func(db: float) -> void: AudioServer.set_bus_volume_db(bus, db)
+	_hush_tween = create_tween()
+	_hush_tween.tween_method(set_db, AudioServer.get_bus_volume_db(bus), -20.0, 0.12)
+	_hush_tween.tween_interval(maxf(seconds - 0.12, 0.0))
+	_hush_tween.tween_method(set_db, -20.0, 0.0, 0.5)
+
+
+## Old continuous tension hook (pot share). The tension music now follows the monster's
+## chips (set_tension_layer); kept so older callers still compile.
+func set_tension(_value: float) -> void:
+	pass
 
 
 ## One volume fade per track at a time: a new fade replaces the running one.
@@ -591,13 +831,10 @@ func _fade(key: String, target_db: float, seconds: float, stop_after: bool) -> v
 	_music_fades[key] = tween
 
 
-func _tension_db() -> float:
-	return SILENT_DB if _tension <= 0.01 else lerpf(-26.0, -7.0, _tension)
-
-
 func toggle_music() -> void:
 	music_on = not music_on
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Music"), not music_on)
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Sting"), not music_on)
 
 
 func music_button_text() -> String:

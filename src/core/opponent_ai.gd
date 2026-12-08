@@ -222,6 +222,9 @@ var display_name: String
 var rng := RandomNumberGenerator.new()
 ## 0 calm .. MAX_TILT furious. A tilted monster bluffs more and calls looser.
 var tilt := 0
+## 0 = the profile's usual tell odds .. 1 = unmistakable (always on the real thing, never
+## otherwise). Floor 1 starts at 1 and eases back over the first hands (first10min.md ③).
+var tell_clarity := 0.0
 
 
 func _init(personality_id: int, name_text: String, seed_value: int = 0) -> void:
@@ -262,8 +265,14 @@ func add_tilt(amount: int) -> void:
 ## Returns a tell id ("" when the monster shows nothing).
 func tell_for(plan: int) -> String:
 	var p := profile()
-	var chance: float = p["tell_when_true"] if plan == p["tell_means"] else p["tell_when_false"]
+	var honest: bool = plan == p["tell_means"]
+	var chance := tell_chance(honest, float(p["tell_when_true"]), float(p["tell_when_false"]))
 	return p["tell"] if rng.randf() < chance else ""
+
+
+## The chance a habit shows, eased toward 1 (honest) or 0 (not) by tell_clarity.
+func tell_chance(honest: bool, when_true: float, when_false: float) -> float:
+	return lerpf(when_true, 1.0, tell_clarity) if honest else lerpf(when_false, 0.0, tell_clarity)
 
 
 ## Chooses an action for seat 1. `player_bluff_reputation` is 0..1: how often the player's

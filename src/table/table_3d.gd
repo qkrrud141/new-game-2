@@ -43,6 +43,7 @@ const PILE_MAX := 180
 const COMPANION_ONE_COLUMN := 4
 ## The monster's emote never rises into the top bar.
 const EMOTE_MIN_Y := 100.0
+const COMPANION_BUBBLE_MIN_Y := 90.0
 const CHIP_PLAYER := [Color("c23b3b"), Color("e9dcc0")]
 const CHIP_OPP := [Color("3a5ea8"), Color("2e2836")]
 const CHIP_POT := [Color("c23b3b"), Color("3a5ea8"), Color("e9dcc0"), Color("d6a447")]
@@ -129,6 +130,19 @@ const COLOR_DEALER := Color("9fc4b0")
 const COLOR_PANEL := Color(0.08, 0.067, 0.06, 0.92)
 ## Bundled so Korean text and card suits also render on the web and on phones (no system fonts there).
 const UI_FONT := preload("res://assets/fonts/NotoSansKR-Subset.otf")
+## Sound designer cues (assets/sfx/<name>.ogg, HANDOFF.md "SFX drop-in"). Name-based: replacing
+## a file with the same name needs no code change. volume: dB on top of the usual -4 dB
+## (sound designer's README). fallback: the temp SFX key played when the file is missing
+## ("" = silence, the old behaviour). Each cue gets 2 voices so a quick repeat keeps its tail.
+const SFX_CUES := {
+	"tell_caught": {"volume": 0.0, "fallback": "knock"},
+	"milestone_50": {"volume": 0.0, "fallback": "knock"},
+	"milestone_25": {"volume": -2.0, "fallback": "knock"},
+	"allin_hush": {"volume": -2.0, "fallback": ""},
+	"read_success": {"volume": -2.0, "fallback": ""},
+	"notebook_open": {"volume": -3.0, "fallback": "tick"},
+}
+const SFX_CUE_DIR := "res://assets/sfx/"
 const SFX := {
 	"deal": preload("res://assets/sfx/deal.wav"),
 	"flip": preload("res://assets/sfx/flip.wav"),
@@ -146,14 +160,26 @@ const HAND_RANKS_TEXT := "센 순서 (내 카드 2장 + 바닥 5장 중 가장 �
 const OVERLAY_BODY_SIZE := Vector2(700, 330)
 const OVERLAY_BODY_FONT := 19
 
+## First visit: just two cards (first10min.md ②). The rest comes as one-line tips right
+## before each action, and the full rules sit behind the ? button next to the bets.
 const TUTORIAL_PAGES := [
-	["어서 오세요, 도전자", "이 성에서는 칼 대신 칩으로 싸웁니다.\n오른쪽 위 '내 영혼 칩'이 당신의 목숨이에요. 0이 되면 끝입니다.\n상대의 칩을 모두 따면 그 몬스터는 당신 편이 됩니다."],
+	["칩이 목숨입니다", "왼쪽 아래 '내 영혼 칩'이 당신의 목숨이에요. 0이 되면 끝입니다.\n상대의 칩을 모두 따면 그 몬스터는 당신 편이 됩니다."],
+	["카드 2장 + 바닥 5장", "내 카드 2장은 나만 봅니다. 가운데 바닥에 5장이 차례로 깔리고, 둘이 같이 씁니다.\n결판 때 내 2장과 바닥 5장 중 가장 좋은 5장으로 겨룹니다. 족보는 베팅 버튼 옆 ? 에 있어요."],
+]
+## Full rules (the ? button and the top-right rules button).
+const RULES_PAGES := [
+	["어서 오세요, 도전자", "이 성에서는 칼 대신 칩으로 싸웁니다.\n왼쪽 아래 '내 영혼 칩'이 당신의 목숨이에요. 0이 되면 끝입니다.\n상대의 칩을 모두 따면 그 몬스터는 당신 편이 됩니다."],
 	["텍사스 홀덤", "각자 카드 2장을 받습니다. 이건 나만 봅니다.\n테이블 가운데에 제가 공용 카드 5장을 차례로 깝니다. 둘 다 같이 쓰는 카드예요.\n결판 때 내 2장과 공용 5장, 모두 7장 중 가장 좋은 5장으로 겨룹니다."],
 	["족보", HAND_RANKS_TEXT],
 	["한 판의 순서", "① 블라인드: 한쪽이 %d칩, 다른 쪽이 %d칩을 먼저 겁니다. 매 판 서로 바뀝니다\n② 카드 2장 → 프리플랍 베팅 (%d칩 낸 쪽이 먼저)\n③ 플랍: 공용 카드 3장 → 베팅\n④ 턴: 1장 더 → 베팅\n⑤ 리버: 마지막 1장 → 베팅\n⑥ 결판. 중간에 누가 포기하면 거기서 끝"],
 	["베팅 버튼", "체크: 칩을 더 걸지 않고 넘기기\n콜: 상대가 올린 만큼 따라가기\n레이즈: 판돈 올리기. 상대는 따라오거나 포기해야 합니다\n폴드: 이번 판 포기. 이미 건 칩만 잃습니다\n올인: 가진 칩 전부. 그러면 남은 공용 카드를 제가 한 번에 깝니다\n\n약한 패라도 크게 올리면 상대가 겁먹고 포기할 수 있어요. 그게 허세입니다."],
 	["버릇을 읽으세요", "몬스터는 허세일 때나 패가 좋을 때 몸으로 티를 냅니다. 손, 고개, 어깨를 잘 지켜보세요.\n결판이 나면 그 행동이 진짜 무엇이었는지 오른쪽 위 '버릇 수첩'에 적어 드립니다.\n크게 진 몬스터는 열받아서 허세가 늘어요. 얼굴이 빨개지면 노려 보세요. 행운을 빕니다."],
 ]
+
+## A raise this big (share of the smaller stack) gets the all-in hush too.
+const HUSH_RAISE_SHARE := 0.4
+## Seconds after the showdown before the notebook drops open with the confirmed habit.
+const NOTEBOOK_CONFIRM_DELAY := 1.3
 
 ## Result card placement: its usual top edge, and the gap it keeps from the screen edges.
 const RESULT_TOP := 262.0
@@ -319,6 +345,29 @@ var _rules_pages: Array[String] = []
 var _rules_page := 0
 var _rules_button: Button
 var _last_banner := ""
+# First-10-minutes pass (first10min.md ①-⑤).
+## The monster's chips when the run began (Game.opponents[id].chips): 100% for the fear bands.
+var _full_chips := 1
+var _fear_band := "calm"
+var _fear_rng := RandomNumberGenerator.new()
+## The scripted first hold'em hand of a save: set deck, the monster bluffs one big raise.
+var _scripted := false
+var _scripted_raise_done := false
+## Line just under the turn prompt: a one-time tip right before the player acts.
+var _tip_label: Label
+## Under the pot: what this hand puts at stake, as a share of the monster's chips.
+var _stake_label: Label
+## Hold'em only: the hand ranks card, next to the bet buttons.
+var _ranks_button: Button
+var _notebook_auto: Tween
+var _tip_now := ""
+## The dealer's 50% / 25% call from the last band check ("" when there was none).
+var _milestone_call := ""
+var _last_tell_cue_ms := -100000
+## The first-read dealer line and when it was said, so a milestone call right after
+## (same settle) keeps it instead of wiping it.
+var _read_call := ""
+var _read_call_ms := -100000
 var _last_banner_color := Color.WHITE
 
 
@@ -328,6 +377,10 @@ func _ready() -> void:
 	ai = OpponentAI.new(opp["personality"], opp["name"])
 	player_stack = Game.soul_chips
 	opp_stack = opp["chips"]
+	_full_chips = maxi(int(Game.opponents.get(opp["id"], opp)["chips"]), 1)
+	_fear_band = FearLines.band_for(opp_stack, _full_chips)
+	_fear_rng.randomize()
+	_apply_tell_clarity()
 	var floor_blinds := Game.blinds()
 	small_blind = floor_blinds[0]
 	big_blind = floor_blinds[1]
@@ -338,7 +391,7 @@ func _ready() -> void:
 	_build_ui()
 	_say(ai.line_for("greet"))
 	Game.play_music("table")
-	Game.set_tension(0.0)
+	Game.set_tension_layer(_tension_wanted())
 	_update_notebook()
 	_update_ui()
 	if not Game.tutorial_done.get(_game_id(), false):
@@ -366,7 +419,13 @@ func _start_hand() -> void:
 	_guard_armed = false
 	_smelled = false
 	button = 1 - button
-	var deck := Cards.new_deck(rng)
+	_apply_tell_clarity()
+	_scripted = Game.first_hand_scripted()
+	_scripted_raise_done = false
+	var deck := Holdem.FIRST_HAND_DECK.duplicate() if _scripted else Cards.new_deck(rng)
+	if _scripted:
+		# The player posts the big blind, so the monster acts first and gets its bluff in.
+		button = 1
 	player_hole = [deck[0], deck[1]]
 	opp_hole = [deck[2], deck[3]]
 	full_board = [deck[4], deck[5], deck[6], deck[7], deck[8]]
@@ -375,7 +434,7 @@ func _start_hand() -> void:
 	betting = BettingRound.new(player_stack, opp_stack, 0)
 	betting.post_blinds(button, small_blind, big_blind)
 	_recompute_equity()
-	opp_plan = ai.make_plan(opp_equity)
+	opp_plan = OpponentAI.Plan.BLUFF if _scripted else ai.make_plan(opp_equity)
 
 	_pot_x = POT_HOME.x
 	_pot_z = POT_HOME.y
@@ -414,6 +473,9 @@ func _on_player_action(action: int) -> void:
 		amount = _player_raise_size()
 	if (action == BettingRound.Action.RAISE or action == BettingRound.Action.ALL_IN) and player_equity < WEAK_HAND_EQUITY:
 		player_raised_weak = true
+	if action == BettingRound.Action.ALL_IN or (action == BettingRound.Action.RAISE and _is_big_raise(amount)):
+		_hush(FearLines.pick(opp["id"], _fear_band, _fear_rng))
+	_tip_now = ""
 	betting.apply(action, amount)
 	_raise_steps = 0
 	_after_action(0)
@@ -429,7 +491,16 @@ func _opponent_turn() -> void:
 		return
 	var to_call := betting.to_call(1)
 	var decision := ai.decide(opp_plan, opp_equity, to_call, betting.pot(), betting.can_raise(1), betting.max_raise(1), Game.bluff_reputation())
+	if _scripted and not _scripted_raise_done and betting.can_raise(1):
+		# The set first hand: one big bluff raise, about the size of the pot.
+		_scripted_raise_done = true
+		decision = {"action": BettingRound.Action.RAISE, "amount": clampi(betting.pot(), big_blind, betting.max_raise(1))}
+	elif _scripted and _scripted_raise_done and opp_plan == OpponentAI.Plan.BLUFF:
+		# Called or re-raised after the bluff: it stops putting chips in.
+		opp_plan = OpponentAI.Plan.WEAK
+		decision = ai.decide(opp_plan, opp_equity, to_call, betting.pot(), betting.can_raise(1), betting.max_raise(1), Game.bluff_reputation())
 	var action: int = decision["action"]
+	var pushes_all: bool = action == BettingRound.Action.ALL_IN or (action != BettingRound.Action.FOLD and _monster_pays(action, int(decision["amount"])) >= betting.stacks[1])
 	match action:
 		BettingRound.Action.FOLD:
 			_say(ai.line_for("fold"))
@@ -441,6 +512,10 @@ func _opponent_turn() -> void:
 			_say(ai.line_for("check" if to_call == 0 else "call"))
 			_emote_show("…", COLOR_TEXT)
 	_react(action)
+	if pushes_all and betting.stacks[1] > 0:
+		_monster_last_allin()
+	elif action == BettingRound.Action.RAISE and _is_big_raise(int(decision["amount"])):
+		_hush()
 	betting.apply(action, decision["amount"])
 	_after_action(1)
 	if betting.finished:
@@ -475,7 +550,11 @@ func _next_street() -> void:
 	_deal_say("%s입니다." % Holdem.STREET_NAMES[street] + (" 올인이라 끝까지 깝니다." if all_in and street == Holdem.Street.FLOP else ""))
 	await _deal_board(Holdem.BOARD_SIZE[street])
 	_recompute_equity()
-	opp_plan = ai.replan(opp_plan, opp_equity)
+	# The set first hand: after its one big bluff the monster gives up (checks, folds to a bet).
+	if _scripted:
+		opp_plan = OpponentAI.Plan.BLUFF if not _scripted_raise_done else OpponentAI.Plan.WEAK
+	else:
+		opp_plan = ai.replan(opp_plan, opp_equity)
 	_update_ui()
 
 	if all_in:
@@ -582,10 +661,16 @@ func _resolve() -> void:
 			Game.notebook.record(opp["id"], t[0], t[1])
 		_update_notebook()
 		lines.append("본 버릇을 수첩에 적었다.")
+		_notebook_confirm(tells_this_hand[0][0], int(tells_this_hand[0][1]))
 
 	var tilt_line := _update_tilt(winner, pot)
 	if tilt_line != "":
 		lines.append(tilt_line)
+	# After the tilt call, so the dealer's first-read line is the one left showing.
+	var read_line := _check_read(_holdem_read_right(winner))
+	if read_line != "":
+		lines.append(read_line)
+	_check_fear_band()
 
 	var text := "\n".join(lines)
 	await _after_hand(text)
@@ -622,6 +707,8 @@ func _end_match(prefix: String = "") -> void:
 		_say(ai.line_for("lose"))
 		_deal_say("%s의 칩이 바닥났습니다. 현상금 %d을(를) 드립니다." % [opp["name"], bounty])
 		_show_banner("완승!", COLOR_GOLD)
+		Game.set_tension_layer(false)
+		Game.play_sting(true)
 		_count_up_chips(before, player_stack)
 		var skill: Dictionary = Game.companion_skill(opp["id"], _game_id())
 		text += "%s의 칩을 모두 땄다!  현상금 +%d  ·  악명 +%d\n%s이(가) 동료가 되었다 · %s: %s" % [
@@ -636,6 +723,8 @@ func _end_match(prefix: String = "") -> void:
 		_show_result(text, true)
 	else:
 		_deal_say("영혼 칩이 바닥났습니다…")
+		Game.set_tension_layer(false)
+		Game.play_sting(false)
 		text += "영혼 칩을 모두 잃었다…"
 		_show_result(text, false)
 		_leave_button.text = "처음부터 다시"
@@ -690,6 +779,226 @@ func _update_tilt(winner: int, pot: int) -> String:
 	return ""
 
 
+# ---------------------------------------------------------------- first ten minutes
+
+## Floor 1: the monster's habit is unmistakable for its first 3 hands, then eases back to
+## its usual odds over the next 5 (first10min.md ③a). Other floors: the usual odds.
+func _apply_tell_clarity() -> void:
+	if Game.floor_number != 1:
+		ai.tell_clarity = 0.0
+		return
+	var seen := int(Game.hands_vs.get(opp["id"], 0))
+	ai.tell_clarity = 1.0 if seen < 3 else clampf(1.0 - float(seen - 2) / 5.0, 0.0, 1.0)
+
+
+## Chips the monster would put in with this action (hold'em).
+func _monster_pays(action: int, amount: int) -> int:
+	if action == BettingRound.Action.CALL:
+		return betting.to_call(1)
+	if action == BettingRound.Action.RAISE:
+		return betting.to_call(1) + clampi(amount, 1, betting.max_raise(1))
+	return 0
+
+
+func _is_big_raise(amount: int) -> bool:
+	if betting == null:
+		return false
+	var smaller := maxi(mini(betting.stacks[0], betting.stacks[1]), 1)
+	return float(amount) / float(smaller) >= HUSH_RAISE_SHARE
+
+
+## Tension music (floors 1-4 overlay, see Game.set_tension_layer): the monster is under 25%
+## of the chips it sat down with.
+func _tension_wanted() -> bool:
+	return opp_stack > 0 and _full_chips > 0 and FearLines.band_for(opp_stack, _full_chips) == "terrified"
+
+
+## Right before the monster pushes in its last chips: one last_allin line and the hush.
+func _monster_last_allin() -> void:
+	_hush(FearLines.last_allin_line(opp["id"], _fear_rng))
+
+
+## The all-in moment (first10min.md ④): music drops away for a beat, the camera leans in,
+## and the monster says one line. No overlay, no extra text.
+func _hush(line: String = "") -> void:
+	Game.hush_music(0.8)
+	_play_cue("allin_hush")
+	var tween := create_tween()
+	tween.tween_property(_camera, "fov", BASE_FOV - 5.0, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(0.45)
+	tween.tween_property(_camera, "fov", BASE_FOV, 0.4)
+	if line != "":
+		_say(line)
+
+
+## After the pot is settled: when the monster's chips cross into a new band (calm / shaken /
+## terrified), it says one line from monster_fear_lines.json. Going down a band is also the
+## 50% / 25% milestone (first10min.md ⑤): the dealer calls it and the monster flinches.
+func _check_fear_band() -> void:
+	Game.set_tension_layer(_tension_wanted())
+	if opp_stack <= 0:
+		return
+	var band := FearLines.band_for(opp_stack, _full_chips)
+	if band == _fear_band:
+		return
+	_milestone_call = ""
+	var down := FearLines.rank_of(band) > FearLines.rank_of(_fear_band)
+	_fear_band = band
+	var line := FearLines.pick(opp["id"], band, _fear_rng)
+	if line != "":
+		_say(line)
+	if down:
+		_play_cue("milestone_50" if band == "shaken" else "milestone_25")
+		# Owner decision: each milestone (50%, 25%) also pushes its anger up one step.
+		var before := ai.tilt
+		ai.add_tilt(1)
+		_update_tilt_visual()
+		_express("worried", 1.8)
+		_milestone_call = "%s의 칩, %s 아래로 내려갔습니다." % [opp["name"], "절반" if band == "shaken" else "4분의 1"]
+		if ai.tilt > before:
+			_emote_show("열받음!", COLOR_RED)
+			_milestone_call += " 분노 %d/%d." % [ai.tilt, OpponentAI.MAX_TILT]
+		if _read_call != "" and Time.get_ticks_msec() - _read_call_ms < 1500:
+			_deal_say(_read_call + "\n" + _milestone_call)
+		else:
+			_deal_say(_milestone_call)
+
+
+## The first right read of the run: +2 infamy at once, and (once per save) the altar hint.
+## Returns a line for the result text, or "".
+func _check_read(read_right: bool) -> String:
+	if not read_right:
+		return ""
+	var paid := Game.reward_first_read()
+	if paid <= 0:
+		return ""
+	var hint := Game.take_altar_hint()
+	_read_call = "버릇을 읽으셨군요. 악명 +%d." % paid + (" 악명은 1층 입구 제단에서 영구 강화로 바꿉니다." if hint else "")
+	_read_call_ms = Time.get_ticks_msec()
+	_deal_say(_read_call)
+	_play_cue("read_success")
+	return "버릇을 읽었다! 악명 +%d" % paid
+
+
+## Hold'em read: its habit showed, the habit told the truth, and the player acted on it:
+## won against a bluff tell, or folded to a strength tell.
+func _holdem_read_right(winner: int) -> bool:
+	if tells_this_hand.is_empty():
+		return false
+	var means: int = ai.profile()["tell_means"]
+	if int(tells_this_hand[0][1]) != means:
+		return false
+	if means == OpponentAI.Plan.BLUFF:
+		return winner == 0
+	return betting.folded == 0
+
+
+## Right after a showdown with a habit seen: the notebook drops open for a few seconds with
+## the habit and what it turned out to mean, as one plain line on top.
+func _notebook_confirm(tell: String, truth: int) -> void:
+	var meaning := "허세" if truth == OpponentAI.Plan.BLUFF else ("센 패" if truth == OpponentAI.Plan.STRONG else "보통 패")
+	var short_name := String(opp["name"]).split(" ")[0]
+	var confirm := "방금 확인 · %s: %s = %s" % [short_name, OpponentAI.tell_short(tell), meaning]
+	_update_notebook()
+	_notebook_label.text = confirm + "\n\n" + _notebook_label.text
+	if _notebook_auto and _notebook_auto.is_valid():
+		_notebook_auto.kill()
+	# Opens once the result banner and the monster's emote are gone, so nothing stacks up.
+	_notebook_auto = create_tween()
+	_notebook_auto.tween_interval(NOTEBOOK_CONFIRM_DELAY)
+	_notebook_auto.tween_callback(func() -> void:
+		if _result_panel.visible:
+			return
+		_notebook_panel.visible = true
+		_emote.visible = false
+		_play_cue("notebook_open")
+		_notebook_panel.move_to_front())
+	_notebook_auto.tween_interval(3.5)
+	_notebook_auto.tween_callback(func() -> void:
+		_notebook_panel.visible = false
+		_update_notebook())
+
+
+## Chips this hand can cost (or win) the player if it goes to the end: hold'em, what the
+## player has in once they call.
+func _at_stake() -> int:
+	if betting == null or phase == Phase.RESULT or phase == Phase.TUTORIAL:
+		return 0
+	return ceili((betting.pot() + betting.to_call(0)) / 2.0)
+
+
+## "걸린 칩 4 · 고블린 칩의 17%" under the pot while a hand is live.
+func _update_stake_label() -> void:
+	if not _stake_label:
+		return
+	var at := _at_stake()
+	var live := phase == Phase.BET or phase == Phase.DEALING or phase == Phase.SHOWDOWN
+	if at <= 0 or not live or opp_stack <= 0:
+		_stake_label.text = ""
+		return
+	var short_name := String(opp["name"]).split(" ")[0]
+	_stake_label.text = "걸린 칩 %d · %s 칩의 %d%%" % [at, short_name, roundi(100.0 * at / float(opp_stack))]
+	_place_stake_label()
+
+
+## Owner decision: the stake line sits up on the pot label's line (to its right), clear of
+## the 3D pot chips below it. With no pot text yet it takes the pot label's spot.
+func _place_stake_label() -> void:
+	var pot_mid := _pot_label.position.y + _pot_label.size.y * 0.5
+	var font := _stake_label.get_theme_font("font")
+	var font_size := _stake_label.get_theme_font_size("font_size")
+	var width := ceilf(font.get_string_size(_stake_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x) + 16.0
+	_stake_label.size = Vector2(width, 24)
+	if _pot_label.text == "":
+		_stake_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_stake_label.position = Vector2(640.0 - width * 0.5, pot_mid - 12.0)
+		return
+	var pot_font := _pot_label.get_theme_font("font")
+	var pot_w := pot_font.get_string_size(_pot_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _pot_label.get_theme_font_size("font_size")).x
+	_stake_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_stake_label.position = Vector2(640.0 + pot_w * 0.5 + 10.0, pot_mid - 10.0)
+
+
+## One-line tip right before an action, each shown once per save (first10min.md ②).
+## Hold'em on floor 1; other games return "".
+func _tip_for_turn() -> String:
+	if Game.floor_number != 1 or _game_id() != "holdem":
+		return ""
+	var to_call := betting.to_call(0)
+	var candidates := []
+	if street == Holdem.Street.PREFLOP:
+		candidates.append(["preflop", "팁 · 블라인드 %d/%d는 카드를 받기 전에 먼저 내는 칩이에요" % [small_blind, big_blind]])
+	if street == Holdem.Street.FLOP:
+		candidates.append(["flop", "팁 · 바닥에 3장. 내 2장과 합쳐 가장 좋은 5장이 내 패예요"])
+	if not tells_this_hand.is_empty():
+		candidates.append(["tell", "팁 · 방금 그 몸짓, 결판까지 가면 뜻이 수첩에 적혀요"])
+	if to_call > 0:
+		candidates.append(["facing", "팁 · 상대가 올렸어요. 따라가면 콜, 이번 판을 버리면 폴드"])
+	if player_equity >= 0.65 and betting.can_raise(0):
+		candidates.append(["raise", "팁 · 패가 크면 레이즈로 판을 키우세요"])
+	for c in candidates:
+		if Game.take_tip(c[0]):
+			return c[1]
+	return ""
+
+
+func _update_tip(my_turn: bool) -> void:
+	if not _tip_label:
+		return
+	if not my_turn:
+		_tip_now = ""
+	elif _tip_now == "":
+		_tip_now = _tip_for_turn()
+	_tip_label.text = _tip_now
+
+
+## A habit gets a short lean-in of the camera (0.3 s) on top of its sound (first10min.md ③b).
+func _tell_focus() -> void:
+	var tween := create_tween()
+	tween.tween_property(_camera, "fov", BASE_FOV - 4.0, 0.15).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(_camera, "fov", BASE_FOV, 0.15).set_trans(Tween.TRANS_SINE)
+
+
 # ---------------------------------------------------------------- hooks for other games
 # Games that share this table (odd-even, blackjack, ...) extend this script and override these.
 
@@ -702,7 +1011,11 @@ func _game_title() -> String:
 
 
 func _tutorial_pages() -> Array:
-	var pages := TUTORIAL_PAGES.duplicate(true)
+	return TUTORIAL_PAGES.duplicate(true)
+
+
+func _rules_pages_full() -> Array:
+	var pages := RULES_PAGES.duplicate(true)
 	pages[3][1] = String(pages[3][1]) % [small_blind, big_blind, small_blind]
 	return pages
 
@@ -712,7 +1025,8 @@ func _rules_title() -> String:
 
 
 func _rules_text() -> String:
-	return HAND_RANKS_TEXT + "\n\n" + _tutorial_pages()[3][1]
+	var full := _rules_pages_full()
+	return HAND_RANKS_TEXT + "\n\n" + String(full[3][1]) + "\n\n" + String(full[4][1]) + "\n\n" + String(full[5][1])
 
 
 ## Chips in the middle of the table right now.
@@ -1202,11 +1516,54 @@ func _build_dealer() -> void:
 
 func _build_sfx() -> void:
 	for key in SFX:
-		var player := AudioStreamPlayer.new()
-		player.stream = SFX[key]
-		player.volume_db = -4.0
-		add_child(player)
-		_sfx_players[key] = player
+		_add_sfx_player(key, SFX[key])
+	for cue in SFX_CUES:
+		for ext in [".ogg", ".wav"]:
+			var path: String = SFX_CUE_DIR + cue + ext
+			if ResourceLoader.exists(path):
+				var stream := load(path) as AudioStream
+				if stream:
+					var player := _add_sfx_player("cue_" + cue, stream)
+					player.volume_db += float(SFX_CUES[cue]["volume"])
+					player.max_polyphony = 2
+					break
+
+
+func _add_sfx_player(key: String, stream: AudioStream) -> AudioStreamPlayer:
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.volume_db = -4.0
+	add_child(player)
+	_sfx_players[key] = player
+	return player
+
+
+func has_sfx_cue(cue: String) -> bool:
+	return _sfx_players.has("cue_" + cue)
+
+
+## Plays a sound designer cue, or its fallback temp sound when the file isn't in.
+func _play_cue(cue: String) -> void:
+	var player: AudioStreamPlayer = _sfx_players.get("cue_" + cue)
+	if player:
+		player.play()
+		return
+	var fallback: String = SFX_CUES.get(cue, {}).get("fallback", "")
+	if fallback != "":
+		_play(fallback)
+
+
+## Habit sounds: with tell_caught.ogg in, it plays once as the camera pushes in; otherwise the
+## old temp clicks (knock / flip / tick) repeat with the motion as before.
+func _tell_sound(fallback: String) -> void:
+	if not has_sfx_cue("tell_caught"):
+		if fallback != "":
+			_play(fallback)
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_tell_cue_ms > 900:
+		_last_tell_cue_ms = now
+		_play_cue("tell_caught")
 
 
 func _play(key: String) -> void:
@@ -1413,6 +1770,9 @@ func _reveal_opponent_cards() -> void:
 
 ## Each monster's portrait set has a "tap" frame for its habit; 3D models act it out (TELL_POSES).
 func _play_tell(tell: String) -> void:
+	if tell != "":
+		_tell_focus()
+		_tell_sound("")
 	if tell == "look_away":
 		_express("look", 1.6)
 	elif tell != "":
@@ -1421,7 +1781,7 @@ func _play_tell(tell: String) -> void:
 		var tween := create_tween()
 		for i in 5:
 			tween.tween_callback(func() -> void: _express(pose, 0.12))
-			tween.tween_callback(_play.bind(sound))
+			tween.tween_callback(_tell_sound.bind(sound))
 			tween.tween_interval(0.2)
 
 
@@ -1464,7 +1824,18 @@ func _emote_show(text: String, color: Color) -> void:
 	# and left of the top-right buttons, even for tall models whose head is near the top.
 	var at := head - Vector2(0, _emote.size.y)
 	at.y = maxf(at.y, EMOTE_MIN_Y)
-	at.x = clampf(at.x, 250.0, 850.0 - _emote.size.x)
+	# Also clear of the open notebook (top right) and a companion's bubble (top left).
+	var left := 250.0
+	var right := 850.0
+	if _notebook_panel and _notebook_panel.visible:
+		right = minf(right, _notebook_panel.position.x - 8.0)
+	if _companion_bubble and _companion_bubble.visible:
+		var bubble := Rect2(_companion_bubble.position, _companion_bubble.size)
+		if bubble.end.x + 8.0 + _emote.size.x <= right:
+			left = maxf(left, bubble.end.x + 8.0)
+		else:
+			at.y = maxf(at.y, bubble.end.y + 6.0)
+	at.x = clampf(at.x, left, maxf(left, right - _emote.size.x))
 	_emote.position = at
 	_emote.visible = true
 	_emote.pivot_offset = _emote.size * 0.5
@@ -1796,6 +2167,13 @@ func _build_ui() -> void:
 	_pot_label.add_theme_constant_override("outline_size", 8)
 	_pot_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
+	_stake_label = _label(_ui, 15, COLOR_TEXT)
+	_stake_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stake_label.position = Vector2(470, 480)
+	_stake_label.size = Vector2(340, 24)
+	_stake_label.add_theme_constant_override("outline_size", 6)
+	_stake_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+
 	# Player corner: hand strength and chips above the two hole cards.
 	var me := _panel(_ui, "panel_dark", Vector2(16, 486))
 	var me_box := _vbox(me, 0)
@@ -1811,6 +2189,13 @@ func _build_ui() -> void:
 	_turn_label.clip_text = true
 	_turn_label.add_theme_constant_override("outline_size", 8)
 	_turn_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_tip_label = _label(_ui, 16, COLOR_DEALER)
+	_tip_label.position = Vector2(470, 528)
+	_tip_label.size = Vector2(520, 28)
+	_tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tip_label.clip_text = true
+	_tip_label.add_theme_constant_override("outline_size", 6)
+	_tip_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_raise_less = _button(_ui, "−", "dark", _step_raise.bind(-1), Vector2(56, 44))
 	_raise_less.position = Vector2(1000, 556)
 	_raise_more = _button(_ui, "+", "dark", _step_raise.bind(1), Vector2(56, 44))
@@ -1831,6 +2216,11 @@ func _build_ui() -> void:
 		action_button.add_theme_constant_override("h_separation", 4)
 		action_button.add_theme_constant_override("icon_max_width", 30)
 
+	if _game_id() == "holdem":
+		_ranks_button = _button(_ui, "?", "dark", _on_rules_pressed, Vector2(52, 92))
+		_ranks_button.position = Vector2(600, 606)
+		_ranks_button.add_theme_font_size_override("font_size", 28)
+		_ranks_button.tooltip_text = "족보와 규칙"
 	# Same idea as odd-even: stand up without waiting for the match to end.
 	_get_up_button = _button(_ui, "일어나기", "dark", _leave, Vector2(130, 48))
 	_get_up_button.position = Vector2(248, 656)
@@ -2119,7 +2509,8 @@ func _companion_say(id: String, text: String) -> void:
 	var cols := _companion_column.columns
 	var row_h := 46.0 if cols > 1 else 52.0
 	var right := _companion_column.position.x + _companion_column.get_combined_minimum_size().x
-	_companion_bubble.position = Vector2(right + 10, 70 + (index / cols) * row_h)
+	# Below the monster's mood line (y ~84), so the bubble never sits on the name plate text.
+	_companion_bubble.position = Vector2(right + 10, maxf(70 + (index / cols) * row_h, COMPANION_BUBBLE_MIN_Y))
 	_companion_bubble.visible = true
 	_companion_bubble.modulate.a = 1.0
 	if _companion_bubble_tween and _companion_bubble_tween.is_valid():
@@ -2168,6 +2559,9 @@ func _update_actions() -> void:
 	if _result_panel.visible:
 		for b in [_fold_button, _call_button, _raise_button, _all_in_button]:
 			b.visible = false
+		if _ranks_button:
+			_ranks_button.visible = false
+		_update_tip(false)
 		_raise_less.visible = false
 		_raise_more.visible = false
 		if _get_up_button:
@@ -2177,6 +2571,9 @@ func _update_actions() -> void:
 	var show_actions := phase == Phase.BET or phase == Phase.DEALING
 	for b in [_fold_button, _call_button, _raise_button, _all_in_button]:
 		b.visible = show_actions
+	if _ranks_button:
+		_ranks_button.visible = show_actions
+	_update_tip(my_turn)
 	_fold_button.disabled = not my_turn
 	_call_button.disabled = not my_turn
 	_raise_button.disabled = not (my_turn and betting.can_raise(0))
@@ -2242,7 +2639,8 @@ func _update_ui() -> void:
 		_raise_steps = 0
 	_update_actions()
 	_update_companions()
-	Game.set_tension(_stakes())
+	_update_stake_label()
+	Game.set_tension_layer(_tension_wanted())
 
 
 ## How much is on the line right now, 0..1, for the music's tension layer.
@@ -2269,19 +2667,29 @@ func _update_notebook() -> void:
 
 
 func _toggle_notebook() -> void:
-	_play("tick")
 	_notebook_panel.visible = not _notebook_panel.visible
+	if _notebook_panel.visible:
+		_emote.visible = false
+		_play_cue("notebook_open")
+	else:
+		_play("tick")
 	# Draw over emotes and bubbles that were added to the UI later.
 	_notebook_panel.move_to_front()
 
 
 func _show_result(text: String, can_continue: bool) -> void:
+	# The card's title repeats the banner; the banner would sit on the card's top edge.
+	_banner.visible = false
 	_result_title.text = _last_banner if _last_banner != "" else "결과"
 	_result_title.add_theme_color_override("font_color", _last_banner_color)
 	_result_label.text = text
 	var showdown := betting != null and betting.folded < 0 and board.size() == 5
 	_fill_mini_hand(_result_mine, player_hole, true)
 	_fill_mini_hand(_result_theirs, opp_hole, showdown)
+	if _notebook_auto and _notebook_auto.is_valid():
+		_notebook_auto.kill()
+		_notebook_panel.visible = false
+		_update_notebook()
 	_next_button.visible = can_continue
 	_leave_button.text = "일어나기" if can_continue else "테이블 떠나기"
 	if _get_up_button:

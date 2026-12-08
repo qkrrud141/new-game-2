@@ -72,9 +72,16 @@ var _prompt_label: Label
 var _hint_label: Label
 var _message_label: Label
 var _message_timer := 0.0
+## Back from a table (not a fresh arrival on the floor).
+var _arrived_from_table := false
+var _entrance_root: Control
+## Floor-1 entrance: the first monster's threat (first10min.md ①). Sly and dark, not cute.
+const ENTRANCE_THREAT := {"goblin": "새 먹잇감이군. 칩이 몇 개나 되나, 영혼 칩이 말이야"}
+const ENTRANCE_SECONDS := 2.0
 
 
 func _ready() -> void:
+	_arrived_from_table = Game.has_floor_position
 	var ids: Array = Game.floor_opponents()
 	for i in ids.size():
 		tables[ids[i]] = TABLE_SLOTS[i]
@@ -542,12 +549,12 @@ func _build_hud() -> void:
 		var data := Game.opponent(id)
 		var beaten := Game.defeated.has(id)
 		var plate := _label(root, 16, COLOR_MUTED if beaten else COLOR_TEXT)
-		plate.text = "빈 테이블 · 이김" if beaten else "%s · 현상금 %d" % [data["name"], int(data.get("bounty", 0))]
+		plate.text = "빈 테이블 · 이김" if beaten else "%s · 칩 %d · 현상금 %d" % [data["name"], int(data["chips"]), int(data.get("bounty", 0))]
 		plate.add_theme_constant_override("outline_size", 6)
 		plate.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 		plate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		plate.size = Vector2(240, 24)
-		plate.position = (tables[id] + Vector2(0, 21)) * PX - Vector2(120, 0)
+		plate.size = Vector2(300, 24)
+		plate.position = (tables[id] + Vector2(0, 21)) * PX - Vector2(150, 0)
 
 	var music := Button.new()
 	music.text = Game.music_button_text()
@@ -589,6 +596,67 @@ func _build_hud() -> void:
 	_build_altar_panel(root)
 
 
+## "고블린·쥐의 칩을 모두 따라" with the names of the monsters still at their tables.
+func _stairs_goal() -> String:
+	var names: Array[String] = []
+	for id in Game.floor_opponents():
+		if not Game.defeated.has(id):
+			names.append(String(Game.opponent(id)["name"]).split(" ")[0])
+	return "%s의 칩을 모두 따라" % "·".join(names)
+
+
+## The first arrival of a run on floor 1 (the opening's "let's take the demon king" leads
+## straight into a first opponent and a number).
+func _entrance_hook_due() -> bool:
+	return Game.floor_number == 1 and Game.defeated.is_empty() and not _arrived_from_table
+
+
+## After the floor title: the first monster's threat line over its head, and one goal line.
+## Two seconds, then both fade. No box behind the goal line (first10min.md ①).
+func _show_entrance_hook() -> void:
+	var first_id: String = Game.floor_opponents()[0]
+	var data := Game.opponent(first_id)
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.modulate.a = 0.0
+	layer.add_child(root)
+	_entrance_root = root
+
+	var bubble := PanelContainer.new()
+	bubble.add_theme_stylebox_override("panel", _box(Color(0.08, 0.06, 0.07, 0.94), Color(COLOR_BRASS, 0.6), 8, 10))
+	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bubble)
+	var bubble_box := VBoxContainer.new()
+	bubble_box.add_theme_constant_override("separation", 2)
+	bubble.add_child(bubble_box)
+	var who := _label(bubble_box, 15, COLOR_BRASS)
+	who.text = data["name"]
+	var line := _label(bubble_box, 18, COLOR_TEXT)
+	line.text = "“%s”" % ENTRANCE_THREAT.get(first_id, "새 먹잇감이군.")
+	bubble.reset_size()
+	var head: Vector2 = (tables[first_id] + Vector2(0, -36)) * PX
+	bubble.position = Vector2(clampf(head.x - 40.0, 16.0, 1264.0 - bubble.size.x), head.y - bubble.size.y)
+
+	var goal := _label(root, 30, COLOR_GOLD)
+	goal.text = "마왕까지 %d층  ·  첫 상대 %s %d칩" % [Game.TOP_FLOOR, String(data["name"]).split(" ")[0], int(data["chips"])]
+	goal.add_theme_constant_override("outline_size", 12)
+	goal.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	goal.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Between the table name plates (y 452-476) and the player standing at the door.
+	goal.position = Vector2(0, 484)
+	goal.size = Vector2(1280, 44)
+
+	var tween := create_tween()
+	tween.tween_property(root, "modulate:a", 1.0, 0.3)
+	tween.tween_interval(ENTRANCE_SECONDS)
+	tween.tween_property(root, "modulate:a", 0.0, 0.5)
+	tween.tween_callback(layer.queue_free)
+
+
 func _show_floor_title() -> void:
 	var title := Label.new()
 	title.text = "마왕성 %d층\n%s" % [Game.floor_number, Game.floor_data()["area"]]
@@ -610,6 +678,8 @@ func _show_floor_title() -> void:
 	tween.tween_interval(1.0)
 	tween.tween_property(title, "modulate:a", 0.0, 0.6)
 	tween.tween_callback(layer.queue_free)
+	if _entrance_hook_due():
+		tween.tween_callback(_show_entrance_hook)
 
 
 func _update_prompt() -> void:
@@ -632,7 +702,7 @@ func _update_prompt() -> void:
 		elif Game.all_defeated():
 			text = "%d층부터는 아직 만드는 중이에요" % (Game.floor_number + 1)
 		else:
-			text = "계단이 잠겨 있다 · 이 층의 두 테이블을 모두 이겨야 열린다"
+			text = "계단이 잠겨 있다 · %s" % _stairs_goal()
 	if text == "":
 		_prompt_panel.visible = false
 		return
@@ -672,7 +742,7 @@ func _interact() -> void:
 		elif Game.all_defeated():
 			_show_message("%d층부터는 %s 테이블이에요. 아직 만드는 중!" % [Game.floor_number + 1, Game.GAME_NAMES.get(Game.floor_game(Game.floor_number + 1), "새 게임")])
 		else:
-			_show_message("계단이 잠겨 있다. 이 층의 두 테이블을 모두 이겨야 한다.")
+			_show_message("계단이 잠겨 있다. %s." % _stairs_goal())
 
 
 func _play_climb() -> void:

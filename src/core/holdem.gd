@@ -15,6 +15,10 @@ const STREET_NAMES: Array[String] = ["프리플랍", "플랍", "턴", "리버"]
 const BOARD_SIZE: Array[int] = [0, 3, 4, 5]
 
 
+## The first hold'em hand of a save (first10min.md ②): player A♠ K♥, monster 8♥ 3♠,
+## board K♣ 7♦ A♦ · 2♣ · 9♠. Two pair on the flop for the player; the monster bluffs.
+const FIRST_HAND_DECK: Array[int] = [12, 24, 19, 1, 50, 31, 38, 39, 7]
+
 static func evaluate(cards: Array) -> int:
 	if cards.size() < 5 or cards.size() > 7:
 		push_error("Holdem.evaluate needs 5 to 7 cards, got %d" % cards.size())

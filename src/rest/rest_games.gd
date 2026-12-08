@@ -52,6 +52,8 @@ var _ui: Control
 var _ending := false
 
 
+var _arrive_chips := 1
+
 func _ready() -> void:
 	rng.randomize()
 	game_id = Game.current_opponent_id if BOARDS.has(Game.current_opponent_id) else "horse"
@@ -96,7 +98,10 @@ func _ready() -> void:
 	_build_overlay()
 	_refresh()
 	Game.play_music("table")
-	Game.set_tension(0.0)
+	# Floor 5 has no monster: the tension track swaps in when the soul chips drop under 25%
+	# of what the player sat down with (Game.set_tension_layer, crossfade on this floor).
+	_arrive_chips = maxi(Game.soul_chips, 1)
+	Game.set_tension_layer(false)
 	if not Game.tutorial_done.get("rest_" + game_id, false):
 		_show_rules()
 
@@ -142,11 +147,11 @@ func _build_top() -> void:
 
 func _build_result() -> void:
 	_result_label = RestUI.outlined(RestUI.label(_ui, 38, RestUI.COLOR_GOLD, ""), 10)
-	_result_label.position = Vector2(340, 526)
+	_result_label.position = Vector2(340, 514)
 	_result_label.size = Vector2(600, 50)
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_line = RestUI.outlined(RestUI.label(_ui, 18, RestUI.COLOR_TEXT, ""), 6)
-	_result_line.position = Vector2(340, 574)
+	_result_line.position = Vector2(340, 578)
 	_result_line.size = Vector2(600, 28)
 	_result_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -313,6 +318,7 @@ func _on_action(id: String) -> void:
 
 func _on_finished(payout: int, line: String) -> void:
 	Game.soul_chips += payout
+	Game.set_tension_layer(Game.soul_chips * 4 < _arrive_chips)
 	var net := payout - _round_cost
 	_round_cost = 0
 	session_net += net
@@ -327,7 +333,7 @@ func _on_finished(payout: int, line: String) -> void:
 		await get_tree().create_timer(1.6).timeout
 		if Game.try_revive():
 			_ending = false
-			_show_result(0, "질긴 영혼! 칩 %d개로 버틴다" % Game.REVIVE_CHIPS)
+			_show_result(0, "질긴 영혼! 칩 %d개로 버틴다" % Game.soul_chips)
 			bet = RestFloor.clamp_bet(1, Game.soul_chips)
 			_refresh()
 		else:

@@ -73,6 +73,11 @@ xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3
 # 5층 시안 (결과를 쌓아서 15장을 찍는다)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/screenshot_floor5.gd -- /workspace/soulstakes_f5_mockups
 
+# 버튼 전수 점검 (타이틀~5층 모든 화면의 버튼을 실제 클릭 + 겹침/잘림/화면 밖 검사). 문제 있으면 exit 1
+godot --headless --path . --script res://tests/button_sweep.gd
+# 증거 스크린샷까지 (1024x576도 같은 명령에 해상도만 바꿔서)
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script res://tests/button_sweep.gd -- /workspace/soulstakes_early_buttoncheck/1280x720
+
 # 윈도우 exe (export_presets.cfg의 "Windows Desktop", windows 템플릿 필요). 출력 폴더는 저장소 밖에 둔다
 godot --headless --path . --export-release "Windows Desktop" /workspace/soulstakes_exports/<이름>/SoulStakes.exe
 
@@ -84,3 +89,54 @@ GODOT=godot tools/build_web.sh
 컷 그림 6장은 아트 디렉터가 그린 도트입니다. `assets/opening/scene_1.png` ~ `scene_6.png`(320×180)만 교체하면 되고, 코드로 다시 그리지 마세요.
 
 헤드리스/`--script` 실행에서는 저장 파일(`user://meta.cfg`)을 읽고 쓰지 않는다 (`Game.persist`).
+
+## 초반 10분 개선 (브랜치 `early-fun`, 오너 승인)
+
+기획: `/workspace/soulstakes_design/first10min.md`. 코드는 `table_3d.gd`의 "first ten minutes" 구역과 `src/core/fear_lines.gd`.
+- 1층 입장 위협 대사 + 목표 한 줄, 규칙 카드 2장 + 행동 직전 팁(저장 파일당 한 번), 첫 홀덤 판 고정 덱(저장 파일당 한 번, `Holdem.FIRST_HAND_DECK`)
+- 1층 버릇 선명도(첫 3판 100% → 5판에 걸쳐 평소로), 결판 뒤 수첩 자동 확인
+- 걸린 칩 % 줄: 판돈 글자 오른쪽 같은 줄(`_place_stake_label`), 3D 칩 더미와 안 겹침
+- 올인 정적(음악 버스 −20 dB 0.8초 + 화면 살짝 좁힘)
+- 공포 대사 `assets/data/monster_fear_lines.json`(기획 파일 사본, monster id별). calm ≥50% / shaken 25–50% / terrified <25%. 판돈 정산 뒤 단계가 바뀌면 한 줄, 몬스터 올인 직전 last_allin 한 줄. 대사 없는 몬스터는 조용히 넘어간다
+- 50% / 25% 이정표: 딜러 멘트 + 놀란 표정 + **분노 한 단계 상승**(오너 결정)
+- 첫 읽기 악명 +2: 런당 한 번(`Game.reward_first_read`), 제단 안내는 저장 파일당 한 번. 판정:
+  - 홀덤: 진짜 버릇이 보였고, 허세 버릇이면 이김 / 센 패 버릇이면 폴드
+  - 홀짝: 진짜 버릇이 보였고, 버릇이 가리킨 홀/짝을 골라 이김
+  - 블랙잭(`_blackjack_read_right`): 이번 판 진짜 버릇이 보였고, 허세(약한 패) 버릇이면 이김 / 센 패 버릇이면 항복(처음 항복이든 몬스터 더블에 항복이든)
+  - 라이어 다이스(`_dice_read_right`): 내가 응수한 몬스터의 마지막 선언에 붙은 버릇이 진짜였고, 허세 버릇이면 "거짓말!"로 잡아서 이김 / 센(진짜) 선언 버릇이면 의심하지 않고 더 불러서 그 판을 이김
+- 판돈: 시작 60칩, 부활 5u(`Game.revive_chips`), 6층부터 u=2n, 보스층(10·15·19·20) 1.5u. 휴식층 부활 50칩. 고르가(16–17층 선택 엘리트)는 아직 안 만듦
+
+### 효과음 드롭인 (SFX drop-in)
+
+`table_3d.gd`의 `SFX_CUES`가 이름 → 파일을 정한다. `assets/sfx/<이름>.ogg`(없으면 `.wav`)가 있으면 그걸 쓰고, 없으면 예전 임시 소리로 돌아간다. **같은 이름으로 파일만 바꾸면 코드 수정 없이 바뀐다**(새 파일이면 에디터나 `godot --headless --path . --import`로 한 번 임포트). 볼륨은 사운드 디자이너 README 권장값(`volume`, 기본 −4 dB 위에 더함), 각 소리는 보이스 2개(연속 재생 때 꼬리 안 끊김).
+
+| 파일 | 언제 | 볼륨 | 없을 때 |
+|---|---|---|---|
+| `assets/sfx/tell_caught.ogg` | 버릇이 뜨고 카메라가 0.3초 다가갈 때(버릇 하나에 한 번) | 0 dB | 예전 knock/flip/tick 반복 |
+| `assets/sfx/milestone_50.ogg` | 상대 칩이 시작의 50% 아래로 | 0 dB | knock |
+| `assets/sfx/milestone_25.ogg` | 25% 아래로 | −2 dB | knock |
+| `assets/sfx/allin_hush.ogg` | 올인 정적(음악 덕킹 시작과 같이) | −2 dB | 소리 없음 |
+| `assets/sfx/read_success.ogg` | 첫 읽기 성공, 악명 +2 | −2 dB | 소리 없음 |
+| `assets/sfx/notebook_open.ogg` | 버릇 수첩이 열릴 때(버튼·자동 확인) | −3 dB | tick |
+
+원본·재생성: `/workspace/soulstakes_sfx/early_fun/`(README, `_src/gen_early_fun.py`). 라이선스: `assets/sfx/EARLY_FUN_SFX_LICENSES.md`(자체 합성).
+
+### 음악 (이름으로 매핑)
+
+`src/autoload/game.gd`의 `MUSIC_TRACKS`가 이름 → `assets/music/<파일>`을 정한다. 파일이 없으면 `fallback`(예전 곡)으로 돌아가고, 같은 이름으로 파일만 바꾸면 코드 수정 없이 바뀐다. 새 곡은 전부 −16 LUFS(예전보다 2~4 dB 큼)라서 레벨은 작곡가 README 권장값(`MUSIC_DB`: 맵 −13.5, 테이블 −11, 로비 −13.5, 오프닝 −12, 휴식층 −12, 스팅 −10). 임포트 설정(`.ogg.import`): 루프 곡 `loop=true`, `loop_offset=0`, title `bpm=72 beat_count=128`, 1~4층·tension `bpm=96 beat_count=160`, 5층 `bpm=90 beat_count=160`, 오프닝·스팅 `loop=false`.
+
+| 이름 | 파일 | 어디서 | 없을 때 |
+|---|---|---|---|
+| lobby | `title_lobby.ogg` | 타이틀 | floor_theme.ogg |
+| opening | `opening_story.ogg` | 오프닝 컷신(1회, 루프 없음) | floor_theme.ogg |
+| floor1 | `floor1_dungeon.ogg` | 1층(6·10층도) 맵 −13.5 / 홀덤 테이블 −11 | table_base.ogg |
+| floor2 | `floor2_oddeven.ogg` | 2층(7층) 맵 / 홀짝 테이블 | table_base.ogg |
+| floor3 | `floor3_blackjack.ogg` | 3층(8층) 맵 / 블랙잭 테이블 | table_base.ogg |
+| floor4 | `floor4_liarsdice.ogg` | 4층(9층) 맵 / 라이어 다이스 테이블 | table_base.ogg |
+| floor5 | `floor5_rest.ogg` | 5층 휴식층 맵과 게임 화면 | floor_theme.ogg |
+| tension | `tension_layer.ogg` | 상대 칩이 시작의 25% 미만일 때. 1~4층: 테이블 곡과 같은 위치에서 시작해 **−4 dB 아래로 얹기**(페이드 인 0.8초 / 아웃 1.5초). 5층: 1.0초 크로스페이드로 **교체**(몬스터가 없어서 영혼 칩이 앉을 때의 25% 미만일 때) | table_tension.ogg |
+| victory | `victory_sting.ogg` | 승부 완승(결과 카드) — 음악 버스 −12 dB 덕킹 후 1.5초 복귀 | 없음 |
+| defeat | `defeat_sting.ogg` | 영혼 칩이 바닥나 런이 끝날 때 | 없음 |
+
+`Game.set_tension_layer(on)`이 긴장 레이어를 켜고 끈다(테이블은 `_tension_wanted()`, 판돈 정산 뒤 확인). 옛 `set_tension(value)`는 이제 아무것도 안 한다. 스팅은 `Sting` 버스(음악 끄기와 같이 음소거).
+내보낸 exe 점검: `SoulStakes.exe -- --music-check` → 10곡이 어떤 파일을 받았는지 찍고 종료(전부 새 파일이면 exit 0). 원본·재생성: `/workspace/soulstakes_music/`(README, `_src/render.py`), 라이선스 `assets/music/MUSIC_LICENSES.md`.
