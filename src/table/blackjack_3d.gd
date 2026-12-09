@@ -558,6 +558,7 @@ func _finish(delta: int, lines: Array[String], showdown: bool, monster_folded: b
 		_show_banner("승리 +%d" % delta, COLOR_GOLD)
 		_say(ai.line_for("lose"))
 		_emote_show("으윽", COLOR_RED)
+		_monster_hurt()
 		if showdown:
 			Game.add_infamy(1)
 			lines.append("악명 +1")

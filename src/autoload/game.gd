@@ -118,6 +118,8 @@ var opponents := {
 		"personality": OpponentAI.Personality.CALCULATOR,
 		"chips": 24,
 		"art": "goblin",
+		# 3D table model; the 2D map and companion art still use the goblin sprites.
+		"model": "spider",
 		"color": Color(0.42, 0.6, 0.3),
 		"companion": "확률을 대충 계산해 준다",
 		"bounty": 8,

@@ -55,7 +55,15 @@ const MODEL_TUNING := {
 	"imp": {"lift": 0.2, "tint": Color(0.78, 0.86, 0.86)},
 	"armor": {"lift": 0.14, "tint": Color(0.86, 0.88, 0.98)},
 	"cerberus": {"lift": 0.12, "tint": Color(1.3, 1.25, 1.2)},
+	"spider": {"lift": 0.0, "tint": Color(1.05, 1.0, 1.02)},
 }
+## Hit reactions for models rigged with soft bones (see tools/model_shrink/rig.gd "soft"):
+## the chest swings on a damped spring and the face winces for GRIMACE_TIME seconds.
+const SOFT_BONES := ["breast_l", "breast_r", "eye_l", "eye_r", "brow", "mouth", "lip_l", "lip_r"]
+const GRIMACE_TIME := 1.4
+const JIGGLE_KICK := 250.0
+const JIGGLE_FREQ := [19.0, 21.5]
+const JIGGLE_DAMP := 0.13
 const MODELS := {
 	"goblin": "res://assets/models/goblin.glb",
 	"rat": "res://assets/models/rat.glb",
@@ -64,6 +72,7 @@ const MODELS := {
 	"armor": "res://assets/models/armor.glb",
 	"cerberus": "res://assets/models/cerberus.glb",
 	"arachne": "res://assets/models/arachne.glb",
+	"spider": "res://assets/models/spider.glb",
 	"gargoyle": "res://assets/models/gargoyle.glb",
 	"dealer": "res://assets/models/dealer.glb",
 }
@@ -236,6 +245,11 @@ var _dealer_model: Node3D
 var _opp_skeleton: Skeleton3D
 var _bone_target := {}
 var _bone_now := {}
+var _soft_bones := {}
+var _jiggle := [0.0, 0.0]
+var _jiggle_vel := [0.0, 0.0]
+var _grimace_left := 0.0
+var _flinch := 0.0
 var _bone_speed := 10.0
 var _dealer_skeleton: Skeleton3D
 var _dealer_reach := 0.0
@@ -647,6 +661,7 @@ func _resolve() -> void:
 		_show_banner(("상대 포기! +%d" if not showdown else "승리 +%d") % net, COLOR_GOLD)
 		_say(ai.line_for("lose"))
 		_emote_show("으윽", COLOR_RED)
+		_monster_hurt()
 	elif winner == 1:
 		_play("lose")
 		_camera_shake()
@@ -854,6 +869,7 @@ func _check_fear_band() -> void:
 		ai.add_tilt(1)
 		_update_tilt_visual()
 		_express("worried", 1.8)
+		_monster_hurt(1.3)
 		_milestone_call = "%s의 칩, %s 아래로 내려갔습니다." % [opp["name"], "절반" if band == "shaken" else "4분의 1"]
 		if ai.tilt > before:
 			_emote_show("열받음!", COLOR_RED)
@@ -1399,6 +1415,7 @@ func _dust() -> CPUParticles3D:
 
 func _build_opponent() -> void:
 	var prefix: String = opp["art"]
+	var model_key: String = opp.get("model", prefix)
 	for expr in ["idle", "blink", "look", "smug", "angry", "worried", "tap"]:
 		_portraits[expr] = load(TABLE_ART + "%s_%s.png" % [prefix, expr])
 	_opp_sprite = Sprite3D.new()
@@ -1410,7 +1427,7 @@ func _build_opponent() -> void:
 	_opp_sprite.modulate = Color(1.0, 0.94, 0.88)
 	_opp_sprite.position = Vector3(0, 1.36, -1.3)
 	_view.add_child(_opp_sprite)
-	if MODELS.has(prefix):
+	if MODELS.has(model_key):
 		_opp_sprite.visible = false
 		# A soft cool light from the player's side, so faces read under the warm lamp.
 		var fill := OmniLight3D.new()
@@ -1420,16 +1437,20 @@ func _build_opponent() -> void:
 		fill.omni_range = 3.6
 		_view.add_child(fill)
 		_opp_body = Node3D.new()
-		var tuning: Dictionary = MODEL_TUNING.get(prefix, {})
+		var tuning: Dictionary = MODEL_TUNING.get(model_key, {})
 		_opp_body.position = Vector3(0, 0.3 + float(tuning.get("lift", 0.0)), -1.5)
 		_opp_tint = tuning.get("tint", Color.WHITE)
 		_view.add_child(_opp_body)
-		_opp_model = _load_model(prefix, MODEL_HEIGHT)
+		_opp_model = _load_model(model_key, MODEL_HEIGHT)
 		_opp_body.add_child(_opp_model)
 		_opp_height = MODEL_HEIGHT + _opp_body.position.y
 		var skeletons := _opp_model.find_children("*", "Skeleton3D", true, false)
 		if not skeletons.is_empty():
 			_opp_skeleton = skeletons[0]
+			for bone in SOFT_BONES:
+				var index := _opp_skeleton.find_bone(bone)
+				if index >= 0:
+					_soft_bones[bone] = index
 			_set_pose("idle")
 			_bone_now = _bone_target.duplicate()
 		for mesh in _opp_model.find_children("*", "MeshInstance3D", true, false):
@@ -1634,7 +1655,12 @@ func _animate_world(delta: float) -> void:
 		var tremble := sin(_time * 34.0) * shake_now * 4.0
 		live["spine"] = live.get("spine", Vector3.ZERO) + Vector3(sin(_time * 2.1) * 1.8, 0, 0)
 		live["head"] = live.get("head", Vector3.ZERO) + Vector3(sin(_time * 1.3) * 2.0, sin(_time * 0.5) * 5.0, tremble)
+		# A hit snaps the body back and tips the head away, then it settles.
+		_flinch = move_toward(_flinch, 0.0, delta * 2.4)
+		live["spine"] += Vector3(-10.0, 0, 0) * _flinch
+		live["head"] += Vector3(-7.0, 0, 9.0) * _flinch
 		_pose_bones(_opp_skeleton, live)
+		_animate_soft(delta)
 	if _dealer_model:
 		_dealer_model.rotation_degrees.y = sin(_time * 0.4) * 3.0
 	if _dealer_skeleton:
@@ -1927,6 +1953,54 @@ func _camera_punch() -> void:
 func _camera_reset() -> void:
 	var tween := create_tween()
 	tween.tween_property(_camera, "fov", BASE_FOV, 0.3)
+
+
+## The monster takes a hit (it lost chips): it flinches, winces and, if rigged for it, its chest bounces.
+func _monster_hurt(strength: float = 1.0) -> void:
+	if not _opp_skeleton:
+		return
+	_flinch = minf(1.3, _flinch + strength)
+	_grimace_left = GRIMACE_TIME
+	if _soft_bones.has("breast_l"):
+		_jiggle_vel[0] -= JIGGLE_KICK * strength
+		_jiggle_vel[1] -= JIGGLE_KICK * 0.88 * strength
+
+
+## Springs the chest bones and shapes the wince on the face bones.
+func _animate_soft(delta: float) -> void:
+	if _soft_bones.is_empty():
+		return
+	var steps := maxi(1, ceili(delta / 0.008))
+	var dt := delta / steps
+	for side in 2:
+		var w: float = JIGGLE_FREQ[side]
+		for _i in steps:
+			var acc := -w * w * float(_jiggle[side]) - 2.0 * JIGGLE_DAMP * w * float(_jiggle_vel[side])
+			_jiggle_vel[side] += acc * dt
+			_jiggle[side] = clampf(_jiggle[side] + _jiggle_vel[side] * dt, -24.0, 24.0)
+	var breathing := sin(_time * 2.1) * 0.8
+	_soft_pose("breast_l", Vector3(_jiggle[0] + breathing, 0, 0), Vector3(0, -_jiggle[0] * 0.0004, 0), Vector3.ONE)
+	_soft_pose("breast_r", Vector3(_jiggle[1] + breathing, 0, 0), Vector3(0, -_jiggle[1] * 0.0004, 0), Vector3.ONE)
+	_grimace_left = maxf(0.0, _grimace_left - delta)
+	var g := minf(1.0, (GRIMACE_TIME - _grimace_left) / 0.08) * minf(1.0, _grimace_left / 0.45)
+	if _grimace_left <= 0.0:
+		g = 0.0
+	var squint := Vector3(1.0 + 0.06 * g, 1.0 - 0.55 * g, 1.0)
+	_soft_pose("eye_l", Vector3.ZERO, Vector3.ZERO, squint)
+	_soft_pose("eye_r", Vector3.ZERO, Vector3.ZERO, squint)
+	_soft_pose("brow", Vector3.ZERO, Vector3(0, -0.012, 0.003) * g, Vector3(1.0 - 0.1 * g, 1, 1))
+	_soft_pose("mouth", Vector3.ZERO, Vector3(0, 0.002, 0) * g, Vector3(1.0 - 0.12 * g, 1.0 - 0.5 * g, 1))
+	_soft_pose("lip_l", Vector3.ZERO, Vector3(-0.004, -0.012, 0) * g, Vector3.ONE)
+	_soft_pose("lip_r", Vector3.ZERO, Vector3(0.003, -0.006, 0) * g, Vector3.ONE)
+
+
+func _soft_pose(bone: String, degrees: Vector3, offset: Vector3, scale: Vector3) -> void:
+	var index: int = _soft_bones.get(bone, -1)
+	if index < 0:
+		return
+	_opp_skeleton.set_bone_pose_rotation(index, Quaternion.from_euler(degrees * (PI / 180.0)))
+	_opp_skeleton.set_bone_pose_position(index, _opp_skeleton.get_bone_rest(index).origin + offset)
+	_opp_skeleton.set_bone_pose_scale(index, scale)
 
 
 func _camera_shake() -> void:

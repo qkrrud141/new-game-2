@@ -519,6 +519,7 @@ func _finish(delta: int, lines: Array[String]) -> void:
 		_show_banner("승리 +%d" % delta, COLOR_GOLD)
 		_say(ai.line_for("lose"))
 		_emote_show("으윽", COLOR_RED)
+		_monster_hurt()
 		Game.add_infamy(1)
 		lines.append("악명 +1")
 	else:

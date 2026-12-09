@@ -346,6 +346,7 @@ func _settle(player_won: bool) -> void:
 		_show_banner("+%d" % amount, COLOR_GOLD)
 		_say(ai.line_for("lose"))
 		_express("worried", 1.4)
+		_monster_hurt()
 		_play("win")
 		line = "이겼다! 칩 +%d" % amount
 		if _stash_armed:

@@ -25,6 +25,28 @@ const RIGS_EXTRA := {
 		"no_arms": true, "hips_z": -0.05, "neck_z": 0.2, "body_r": 0.2, "arm_r": 0.05, "hand_r": 0.06},
 	"arachne": {"hips": 0.2, "neck": 0.46, "top": 1.0, "head_r": 0.22, "head_min_y": 0.47, "head_half_w": 0.5,
 		"no_arms": true, "hips_z": -0.08, "neck_z": -0.05, "body_r": 0.2, "arm_r": 0.05, "hand_r": 0.06},
+	# Spider lady (floor 1 calculator): the arms hold a pose (hand on hip, jar), so only the trunk and
+	# head carry weights, plus soft bones for a chest that bounces and a face that can wince.
+	"spider": {"hips": 0.22, "neck": 0.62, "top": 1.0, "head_r": 0.16, "head_min_y": 0.63, "head_half_w": 0.22,
+		"no_arms": true, "hips_z": 0.05, "neck_z": 0.05, "body_r": 0.2, "arm_r": 0.05, "hand_r": 0.06,
+		"soft": [
+			{"bone": "breast_l", "parent": "spine", "joint": Vector3(0.126, 0.43, 0.15),
+				"center": Vector3(0.126, 0.42, 0.25), "radii": Vector3(0.085, 0.085, 0.12), "inner": 0.5, "outer": 1.05},
+			{"bone": "breast_r", "parent": "spine", "joint": Vector3(-0.05, 0.43, 0.15),
+				"center": Vector3(-0.05, 0.42, 0.25), "radii": Vector3(0.085, 0.085, 0.12), "inner": 0.5, "outer": 1.05},
+			{"bone": "eye_l", "parent": "head", "joint": Vector3(0.116, 0.764, 0.2),
+				"center": Vector3(0.116, 0.764, 0.2), "radii": Vector3(0.028, 0.017, 0.035), "no_gold": true},
+			{"bone": "eye_r", "parent": "head", "joint": Vector3(0.025, 0.746, 0.2),
+				"center": Vector3(0.025, 0.746, 0.2), "radii": Vector3(0.028, 0.017, 0.035), "no_gold": true},
+			{"bone": "brow", "parent": "head", "joint": Vector3(0.07, 0.783, 0.2),
+				"center": Vector3(0.07, 0.783, 0.2), "radii": Vector3(0.08, 0.013, 0.04), "no_gold": true},
+			{"bone": "mouth", "parent": "head", "joint": Vector3(0.08, 0.688, 0.2),
+				"center": Vector3(0.08, 0.688, 0.2), "radii": Vector3(0.042, 0.018, 0.035), "no_gold": true},
+			{"bone": "lip_l", "parent": "head", "joint": Vector3(0.109, 0.704, 0.2),
+				"center": Vector3(0.109, 0.702, 0.2), "radii": Vector3(0.018, 0.014, 0.035), "no_gold": true, "inner": 0.3},
+			{"bone": "lip_r", "parent": "head", "joint": Vector3(0.048, 0.691, 0.2),
+				"center": Vector3(0.048, 0.69, 0.2), "radii": Vector3(0.018, 0.014, 0.035), "no_gold": true, "inner": 0.3},
+		]},
 	"cerberus": {"hips": 0.2, "neck": 0.5, "top": 1.0, "head_r": 0.2, "head_min_y": 0.52, "head_half_w": 0.6,
 		"no_arms": true, "hips_z": -0.05, "neck_z": 0.05, "body_r": 0.25, "arm_r": 0.05, "hand_r": 0.06},
 }
@@ -69,7 +91,22 @@ func _initialize() -> void:
 			skeleton.set_bone_parent(index, BONES.find(parent))
 		var local: Vector3 = joints[bone] - (joints[parent] if parent != "" else Vector3.ZERO)
 		skeleton.set_bone_rest(index, Transform3D(Basis.IDENTITY, local))
+	var soft: Array = rig.get("soft", [])
+	var bone_names: Array = BONES.duplicate()
+	for entry in soft:
+		var index := skeleton.add_bone(entry["bone"])
+		skeleton.set_bone_parent(index, BONES.find(entry["parent"]))
+		skeleton.set_bone_rest(index, Transform3D(Basis.IDENTITY, entry["joint"] - joints[entry["parent"]]))
+		bone_names.append(entry["bone"])
 	skeleton.reset_bone_poses()
+	var albedo: Image = null
+	if material is StandardMaterial3D and (material as StandardMaterial3D).albedo_texture:
+		albedo = (material as StandardMaterial3D).albedo_texture.get_image()
+		if albedo and albedo.is_compressed():
+			albedo.decompress()
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	if not soft.is_empty():
+		print("soft bones ", soft.size(), ", albedo for gold mask: ", albedo != null)
 
 	# Shapes each bone owns: capsules [a, b, radius].
 	var shapes := {
@@ -104,10 +141,16 @@ func _initialize() -> void:
 		var total := 0.0
 		for k in mini(4, scores.size()):
 			total += scores[k][0]
+		var mixed := []
+		for k in mini(4, scores.size()):
+			if total > 0.0:
+				mixed.append([scores[k][0] / total, scores[k][1]])
+		if not soft.is_empty():
+			mixed = _blend_soft(mixed, p, soft, albedo, uvs[v] if v < uvs.size() else Vector2.ZERO)
 		for k in 4:
-			if k < scores.size() and total > 0.0:
-				bones[v * 4 + k] = scores[k][1]
-				weights[v * 4 + k] = scores[k][0] / total
+			if k < mixed.size():
+				bones[v * 4 + k] = mixed[k][1]
+				weights[v * 4 + k] = mixed[k][0]
 			else:
 				bones[v * 4 + k] = 0
 				weights[v * 4 + k] = 0.0
@@ -154,3 +197,45 @@ func _capsule(p: Vector3, a: Vector3, b: Vector3) -> float:
 	var ab := b - a
 	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
 	return p.distance_to(a + ab * t)
+
+
+## Mixes soft bones (ellipsoid regions with a smooth edge) over the trunk weights.
+func _blend_soft(mixed: Array, p: Vector3, soft: Array, albedo: Image, uv: Vector2) -> Array:
+	var gold := false
+	if albedo:
+		var px := Vector2i(clampi(int(fposmod(uv.x, 1.0) * albedo.get_width()), 0, albedo.get_width() - 1),
+			clampi(int(fposmod(uv.y, 1.0) * albedo.get_height()), 0, albedo.get_height() - 1))
+		var c := albedo.get_pixelv(px)
+		gold = c.r > 0.5 and c.g > 0.38 and c.b < 0.45 and c.r - c.b > 0.25
+	var extra := []
+	var sum := 0.0
+	for i in soft.size():
+		var entry: Dictionary = soft[i]
+		if gold and entry.get("no_gold", false):
+			continue
+		var rel: Vector3 = (p - (entry["center"] as Vector3)) / (entry["radii"] as Vector3)
+		var d := rel.length()
+		var inner: float = entry.get("inner", 0.45)
+		var outer: float = entry.get("outer", 1.0)
+		var w := 1.0 - smoothstep(inner, outer, d)
+		if w > 0.01:
+			extra.append([w, BONES.size() + i])
+			sum += w
+	if extra.is_empty():
+		return mixed
+	if sum > 1.0:
+		for e in extra:
+			e[0] /= sum
+		sum = 1.0
+	var out := []
+	for m in mixed:
+		out.append([m[0] * (1.0 - sum), m[1]])
+	out.append_array(extra)
+	out.sort_custom(func(a, b) -> bool: return a[0] > b[0])
+	out.resize(mini(4, out.size()))
+	var t := 0.0
+	for o in out:
+		t += o[0]
+	for o in out:
+		o[0] /= maxf(t, 0.0001)
+	return out
